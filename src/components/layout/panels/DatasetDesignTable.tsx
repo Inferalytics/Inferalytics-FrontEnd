@@ -5,7 +5,7 @@ import api from '../../../api';
 import { useStore } from '../../../store/useStore';
 import type { DatasetAction, DatasetDesign, DesignCellStatus } from '../../../types/api';
 import {
-  STATUS_CELL_CLASS,
+  STATUS_CELL_CLASS, STATUS_SWATCH_BORDER,
   STATUS_LABEL,
   countByStatus,
   formatDesignValue,
@@ -130,9 +130,9 @@ export default function DatasetDesignTable({
     <div className="flex-1 min-h-0 flex flex-col">
       {/* ── Design bar (the Configure bar takes its place while configuring) ── */}
       {!configuring && (
-      <div className="shrink-0 px-4 py-2.5 border-b border-[#FFD4C5] bg-[#FFF8F4] flex items-center justify-between gap-3 flex-wrap">
+      <div className="shrink-0 px-4 py-2.5 border-b border-[#C9DCF7] bg-[#F8FAFD] flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest font-extrabold px-2 py-0.5 rounded-md border text-[#FF5A1F] bg-[#FFF2EE] border-[#FFD4C5]/80 shrink-0">
+          <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums   font-extrabold px-2 py-0.5 rounded-md border text-[#0E6BD8] bg-[#EAF2FE] border-[#C9DCF7]/80 shrink-0">
             <Table2 className="h-3 w-3" />
             {isDraft ? 'Draft' : 'Approved'} v{design.version}
           </span>
@@ -147,7 +147,7 @@ export default function DatasetDesignTable({
             onClick={() => dispatchAction('approve')}
             disabled={isEmpty || saving}
             title={isEmpty ? 'Add at least one row and one period first' : undefined}
-            className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#FF5A1F] hover:bg-[#E54E17] text-white text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#0E6BD8] hover:bg-[#0B5FBF] text-white text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             Approve structure
@@ -155,7 +155,7 @@ export default function DatasetDesignTable({
         ) : (
           <button
             onClick={() => dispatchAction('reopen')}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#E5E1D8] bg-white hover:bg-[#FAF9F7] text-warm-text text-[11px] font-semibold transition-all cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DCE3F0] bg-white hover:bg-[#F8FAFD] text-warm-text text-[11px] font-semibold transition-all cursor-pointer shrink-0"
           >
             <PencilLine className="h-3.5 w-3.5 text-warm-muted" />
             Edit structure
@@ -165,22 +165,22 @@ export default function DatasetDesignTable({
       )}
 
       {/* ── Legend ── */}
-      <div className="shrink-0 px-4 py-1.5 border-b border-[#EDEAE4] bg-white flex items-center gap-3 flex-wrap text-[10.5px] font-mono text-warm-muted select-none">
+      <div className="shrink-0 px-4 py-1.5 border-b border-[#E9EEF6] bg-white v-legend select-none">
         {LEGEND.map(status => (
-          <span key={status} className="flex items-center gap-1.5">
-            <span className={`inline-block w-4 h-2.5 rounded-xs border border-[#E5E1D8] ${STATUS_CELL_CLASS[status]}`} />
+          <span key={status}>
+            <i className={STATUS_CELL_CLASS[status]} style={{ border: `1px solid ${STATUS_SWATCH_BORDER[status]}` }} />
             {STATUS_LABEL[status]}
           </span>
         ))}
-        <span className="flex items-center gap-1.5">
-          <span className="inline-block w-4 h-2.5 rounded-xs bg-[#FFFAF6] shadow-[inset_3px_0_0_#FF5A1F]" />
+        <span>
+          <i className="bg-[#F8FAFD] shadow-[inset_3px_0_0_#0E6BD8]" style={{ border: '1px solid #DCE3F0' }} />
           Changed last turn
         </span>
       </div>
 
       {/* ── Table ── */}
       {isEmpty ? (
-        <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center p-8 text-center bg-[#FAF9F7]/40">
+        <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center p-8 text-center bg-[#F8FAFD]/40">
           <p className="text-sm font-semibold text-warm-text mb-1">The table is taking shape</p>
           <p className="text-[12px] text-warm-muted max-w-sm leading-relaxed">
             {design.periods.length === 0
@@ -192,19 +192,19 @@ export default function DatasetDesignTable({
         <div className="flex-1 min-h-0 overflow-auto custom-scrollbar">
           <table className="w-full border-collapse text-[12px] tabular-nums">
             <thead className="sticky top-0 z-10">
-              <tr className="bg-[#FBFAF8] border-b border-[#EDEAE4]">
-                <th className="sticky left-0 z-20 bg-[#FBFAF8] text-left px-3 py-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-warm-muted min-w-[180px]">
+              <tr className="bg-[#F8FAFD] border-b border-[#E9EEF6]">
+                <th className="sticky left-0 z-20 bg-[#F8FAFD] text-left px-3 py-2 text-[11.5px] tabular-nums font-semibold   text-warm-muted min-w-[180px]">
                   Dimension
                 </th>
-                <th className="text-left px-2 py-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-warm-muted">
+                <th className="text-left px-2 py-2 text-[11.5px] tabular-nums font-semibold   text-warm-muted">
                   Unit
                 </th>
                 {design.periods.map(p => (
                   <th
                     key={p.key}
                     title={p.projected ? 'Projected period (not finished yet)' : undefined}
-                    className={`text-right px-3 py-2 text-[10px] font-mono font-semibold whitespace-nowrap ${
-                      p.projected ? 'text-[#C2410C]' : 'text-warm-muted'
+                    className={`text-right px-3 py-2 text-[10px] tabular-nums font-semibold whitespace-nowrap ${
+                      p.projected ? 'text-[#0B5FBF]' : 'text-warm-muted'
                     }`}
                   >
                     {p.label}
@@ -215,10 +215,10 @@ export default function DatasetDesignTable({
             <tbody>
               {groups.map(({ group, dimensions }) => (
                 <React.Fragment key={group}>
-                  <tr className="bg-[#FBFAF8]">
+                  <tr className="bg-[#F8FAFD]">
                     <td
                       colSpan={design.periods.length + 2}
-                      className="sticky left-0 px-3 py-1 text-[9.5px] font-mono uppercase tracking-widest text-warm-muted border-b border-[#EDEAE4]"
+                      className="sticky left-0 px-3 py-1 text-[11.5px] tabular-nums   text-warm-muted border-b border-[#E9EEF6]"
                     >
                       {group}
                     </td>
@@ -228,10 +228,10 @@ export default function DatasetDesignTable({
                     const isChanged = changed.has(dim.id);
                     const formula = formulaLabel(design, dim);
                     return (
-                      <tr key={dim.id} className={`border-b border-[#EFECE8] ${isChanged ? 'bg-[#FFFAF6]' : ''}`}>
+                      <tr key={dim.id} className={`border-b border-[#E9EEF6] ${isChanged ? 'bg-[#F8FAFD]' : ''}`}>
                         <td
                           className={`sticky left-0 z-[1] px-3 py-1.5 text-left ${
-                            isChanged ? 'bg-[#FFFAF6] shadow-[inset_3px_0_0_#FF5A1F]' : 'bg-white'
+                            isChanged ? 'bg-[#F8FAFD] shadow-[inset_3px_0_0_#0E6BD8]' : 'bg-white'
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
@@ -241,7 +241,7 @@ export default function DatasetDesignTable({
                                 disabled={lockDisabled}
                                 aria-pressed={lockedLabels?.has(dim.name) ?? false}
                                 title={lockedLabels?.has(dim.name) ? 'Locked: this row will not change' : 'Lock this row so it does not change'}
-                                className="p-0.5 rounded hover:bg-[#FFF2EE] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                className="p-0.5 rounded hover:bg-[#EAF2FE] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 {lockedLabels?.has(dim.name)
                                   ? <Lock className="h-3.5 w-3.5 text-[#B45309]" />
@@ -255,20 +255,20 @@ export default function DatasetDesignTable({
                               title={dim.optimise
                                 ? 'The optimiser grows this row. Click to keep it as context only.'
                                 : 'Context only: the optimiser does not change this row. Click to optimise it.'}
-                              className={`px-1.5 py-px rounded-full border text-[9.5px] font-mono whitespace-nowrap transition-colors cursor-pointer disabled:cursor-default ${
+                              className={`px-1.5 py-px rounded-full border text-[9.5px] tabular-nums whitespace-nowrap transition-colors cursor-pointer disabled:cursor-default ${
                                 dim.optimise
-                                  ? 'bg-[#FFF2EE] text-[#C2410C] border-[#FFD4C5]'
-                                  : 'bg-white text-warm-muted border-dashed border-[#DFDCD8]'
+                                  ? 'bg-[#EAF2FE] text-[#0B5FBF] border-[#C9DCF7]'
+                                  : 'bg-white text-warm-muted border-dashed border-[#C9D3E5]'
                               }`}
                             >
                               {dim.optimise ? 'Optimised' : 'Not optimised'}
                             </button>
                           </div>
                           {formula && (
-                            <span className="block text-[10px] font-mono text-warm-muted">= {formula}</span>
+                            <span className="block text-[10px] tabular-nums text-warm-muted">= {formula}</span>
                           )}
                         </td>
-                        <td className="px-2 py-1.5 text-[10.5px] font-mono text-warm-muted whitespace-nowrap">{dim.unit}</td>
+                        <td className="px-2 py-1.5 text-[10.5px] tabular-nums text-warm-muted whitespace-nowrap">{dim.unit}</td>
                         {design.periods.map(p => {
                           const cell = rowCells[p.key];
                           const isEditing = editing?.dimension === dim.id && editing.period === p.key;
@@ -281,7 +281,7 @@ export default function DatasetDesignTable({
                               key={p.key}
                               title={tip}
                               onDoubleClick={editable ? () => startEdit(dim.id, p.key, cell?.value) : undefined}
-                              className={`px-3 py-1.5 text-right font-mono whitespace-nowrap ${
+                              className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap ${
                                 cell ? STATUS_CELL_CLASS[cell.status] : 'text-[#C9C3BB]'
                               } ${editable ? 'cursor-text' : ''}`}
                             >
@@ -293,7 +293,7 @@ export default function DatasetDesignTable({
                                   onKeyDown={handleKeyDown}
                                   onBlur={() => void commitEdit()}
                                   aria-label={`${dim.name}, ${p.label}`}
-                                  className="w-20 px-1 py-0.5 text-right text-[12px] font-mono text-warm-text bg-white border border-[#FF5A1F] rounded outline-none"
+                                  className="w-20 px-1 py-0.5 text-right text-[12px] tabular-nums text-warm-text bg-white border border-[#0E6BD8] rounded outline-none"
                                 />
                               ) : cell ? (
                                 <span className={cell.status === 'estimated' ? 'border-b border-dashed border-[#D9B98F]' : ''}>
@@ -316,12 +316,12 @@ export default function DatasetDesignTable({
       )}
 
       {/* ── Footer ── */}
-      <div className="shrink-0 px-4 py-2 border-t border-[#EDEAE4] bg-[#F7F5F0] flex items-center justify-between gap-3 text-[10.5px] text-[#8C847C] font-mono select-none">
+      <div className="shrink-0 px-4 py-2 border-t border-[#E9EEF6] bg-[#F4F7FC] flex items-center justify-between gap-3 text-[10.5px] text-[#6F7A97] font-mono select-none">
         <span className="flex items-center gap-1.5">
           {saving ? (
-            <Loader2 className="h-3 w-3 animate-spin text-[#FF5A1F]" />
+            <Loader2 className="h-3 w-3 animate-spin text-[#0E6BD8]" />
           ) : (
-            <span className={`h-1.5 w-1.5 rounded-full inline-block ${isDraft ? 'bg-[#FF5A1F]' : 'bg-green-500'}`} />
+            <span className={`h-1.5 w-1.5 rounded-full inline-block ${isDraft ? 'bg-[#0E6BD8]' : 'bg-green-500'}`} />
           )}
           {saving ? 'Saving…' : configuring ? 'Approved · data prepared' : isDraft ? 'Draft · nothing computed yet' : 'Approved · waiting for real data'}
         </span>

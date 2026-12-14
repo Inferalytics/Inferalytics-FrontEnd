@@ -29,21 +29,21 @@ interface StrategyMeta {
 const STRATEGY_META: Record<string, StrategyMeta> = {
   balanced: {
     label:       'Balanced',
-    color:       '#FF5A1F',
+    color:       '#0E6BD8',
     Icon:        Scale,
     description: 'Equal % lift distributed uniformly across all data points. Every metric receives proportional adjustment.',
     bestFor:     'When all departments/regions should grow equally (fairness/equity model)',
   },
   leader_led: {
     label:       'Leader-Led',
-    color:       '#8EA885',
+    color:       '#0F7F4B',
     Icon:        Rocket,
     description: 'Concentrates growth in the top-performing segments. Pre-scales high performers so the algorithm needs fewer adjustments.',
     bestFor:     'When you want to scale high-performers fast (e.g. expand profitable specialties)',
   },
   catch_up: {
     label:       'Catch-Up',
-    color:       '#EA580C',
+    color:       '#B25E00',
     Icon:        ArrowUpFromLine,
     description: 'Boosts underperforming areas proportionally more. Weak units receive additional growth weight.',
     bestFor:     'When weak units need intervention (e.g. lift struggling clinics/regions)',
@@ -65,7 +65,7 @@ const STRATEGY_META: Record<string, StrategyMeta> = {
 };
 
 const DEFAULT_META: StrategyMeta = {
-  label: 'Custom', color: '#7E7770', Icon: Settings2,
+  label: 'Custom', color: '#4A5677', Icon: Settings2,
   description: 'Custom strategy.', bestFor: 'Specific use cases.',
 };
 
@@ -77,7 +77,7 @@ function getStrategy(wm: WorldModel) {
 const fmt    = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 });
 const parseP = (s: string) => parseFloat(s.replace(/[+%\s]/g, '')) || 0;
 
-const SCENARIO_COLORS = ['#FF5A1F', '#8EA885', '#7C3AED', '#EA580C', '#0EA5E9'];
+const SCENARIO_COLORS = ['#0E6BD8', '#0F7F4B', '#7C3AED', '#B25E00', '#0EA5E9'];
 
 // ── Custom tooltip ─────────────────────────────────────────────────────────────
 function ChartTip({ active, payload, label }: any) {
@@ -107,9 +107,9 @@ export default function WorldModelCompareView({ worldModels }: Props) {
 
   if (sorted.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 text-center bg-[#FAF9F7]/50 rounded-2xl border border-warm-border">
-        <div className="h-12 w-12 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center mb-3">
-          <Scale className="h-6 w-6 text-[#FF5A1F]" />
+      <div className="flex flex-col items-center justify-center p-12 text-center bg-[#F8FAFD]/50 rounded-[12px] border border-warm-border">
+        <div className="h-12 w-12 rounded-xl bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center mb-3">
+          <Scale className="h-6 w-6 text-[#0E6BD8]" />
         </div>
         <h4 className="text-base font-bold text-warm-text mb-1">No Scenarios to Compare Yet</h4>
         <p className="text-xs text-warm-muted max-w-sm">
@@ -199,11 +199,11 @@ export default function WorldModelCompareView({ worldModels }: Props) {
     <div className="flex flex-col gap-6">
 
       {/* ── Winner banner ──────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-4 px-5 py-4 rounded-2xl border"
+      <div className="flex items-center gap-4 px-5 py-4 rounded-[12px] border"
         style={{ backgroundColor: `${getStrategy(best).color}08`, borderColor: `${getStrategy(best).color}30` }}>
         <Trophy className="h-8 w-8 shrink-0" style={{ color: getStrategy(best).color }} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[13px] font-black text-warm-text">
+          <div className="flex items-center gap-2 text-[13px] font-bold text-warm-text">
             {React.createElement(getStrategy(best).Icon, { className: 'h-4 w-4 shrink-0', style: { color: getStrategy(best).color } })}
             Best Scenario: S{best.scenario_number} · {getStrategy(best).label}
           </div>
@@ -236,14 +236,14 @@ export default function WorldModelCompareView({ worldModels }: Props) {
 
           return (
             <div key={wm.scenario_id}
-              className="flex flex-col gap-3 px-3.5 py-3.5 bg-white rounded-2xl border shadow-sm min-w-0 overflow-hidden"
-              style={{ borderColor: isBest ? meta.color : '#EFECE8',
+              className="flex flex-col gap-3 px-3.5 py-3.5 bg-white rounded-[12px] border shadow-sm min-w-0 overflow-hidden"
+              style={{ borderColor: isBest ? meta.color : '#E9EEF6',
                 boxShadow: isBest ? `0 0 0 2px ${meta.color}25` : undefined }}>
 
               {/* Scenario header */}
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="h-6 w-6 rounded-lg flex items-center justify-center text-white text-[10px] font-black shrink-0"
+                  <span className="h-6 w-6 rounded-lg flex items-center justify-center text-white text-[10px] font-bold shrink-0"
                     style={{ backgroundColor: SCENARIO_COLORS[i % SCENARIO_COLORS.length] }}>
                     S{wm.scenario_number}
                   </span>
@@ -258,7 +258,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
               <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl"
                 style={{ backgroundColor: `${meta.color}12` }}>
                 {React.createElement(meta.Icon, { className: 'h-3.5 w-3.5 shrink-0', style: { color: meta.color } })}
-                <span className="text-[10px] font-black uppercase tracking-wide" style={{ color: meta.color }}>
+                <span className="text-[11.5px] font-semibold  " style={{ color: meta.color }}>
                   {meta.label}
                 </span>
               </div>
@@ -266,16 +266,16 @@ export default function WorldModelCompareView({ worldModels }: Props) {
               {/* KPIs */}
               <div className="grid grid-cols-2 gap-1.5 min-w-0">
                 <div className="flex flex-col gap-0.5 px-2 py-1.5 bg-warm-bg rounded-xl min-w-0">
-                  <div className="text-[8px] text-warm-muted font-semibold uppercase tracking-wider truncate">Target</div>
-                  <div className="text-[13.5px] font-black text-warm-text truncate">{wm.egr_target_percentage}</div>
+                  <div className="text-[11.5px] text-warm-muted font-semibold   truncate">Target</div>
+                  <div className="text-[13.5px] font-bold text-warm-text truncate">{wm.egr_target_percentage}</div>
                 </div>
                 <div className="flex flex-col gap-0.5 px-2 py-1.5 rounded-xl min-w-0"
                   style={{ backgroundColor: wm.optimization_result.converged ? '#F0FDF4' : '#FFFBEB' }}>
-                  <div className="text-[8px] font-semibold uppercase tracking-wider truncate"
+                  <div className="text-[11.5px] font-semibold   truncate"
                     style={{ color: wm.optimization_result.converged ? '#16A34A' : '#B45309' }}>
                     Achieved
                   </div>
-                  <div className="text-[13.5px] font-black truncate" style={{ color: wm.optimization_result.converged ? '#16A34A' : '#D97706' }}>
+                  <div className="text-[13.5px] font-bold truncate" style={{ color: wm.optimization_result.converged ? '#16A34A' : '#D97706' }}>
                     {wm.optimization_result.final_egr_percentage}
                   </div>
                 </div>
@@ -305,14 +305,14 @@ export default function WorldModelCompareView({ worldModels }: Props) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
         {/* EGR achieved bar */}
-        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-2xl p-4">
+        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-[12px] p-4">
           <div className="text-[12px] font-bold text-warm-text mb-1">EGR Achieved</div>
           <div className="text-[10px] text-warm-muted mb-4">Final EGR % per scenario</div>
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={barData} margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#7E7770', fontWeight: 700 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+              <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" vertical={false} />
+              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#4A5677', fontWeight: 700 }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                 tickFormatter={v => `${v}%`} domain={[0, 'auto']} />
               <Tooltip content={<ChartTip />} />
               <Bar dataKey="achieved" radius={[6, 6, 0, 0]}
@@ -325,14 +325,14 @@ export default function WorldModelCompareView({ worldModels }: Props) {
         </div>
 
         {/* Iteration speed bar */}
-        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-2xl p-4">
+        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-[12px] p-4">
           <div className="text-[12px] font-bold text-warm-text mb-1">Convergence Speed</div>
           <div className="text-[10px] text-warm-muted mb-4">Iterations to converge (lower = faster)</div>
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={iterData} margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#7E7770', fontWeight: 700 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" vertical={false} />
+              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#4A5677', fontWeight: 700 }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false} />
               <Tooltip content={<ChartTip />} />
               <Bar dataKey="iterations" radius={[6, 6, 0, 0]}
                 label={{ position: 'top', fontSize: 10, fontWeight: 800 }}>
@@ -343,13 +343,13 @@ export default function WorldModelCompareView({ worldModels }: Props) {
         </div>
 
         {/* Radar chart */}
-        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-2xl p-4">
+        <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-[12px] p-4">
           <div className="text-[12px] font-bold text-warm-text mb-1">Performance Radar</div>
           <div className="text-[10px] text-warm-muted mb-2">Accuracy · Speed · Convergence · Precision</div>
           <ResponsiveContainer width="100%" height={180}>
             <RadarChart data={radarData}>
-              <PolarGrid stroke="#EFECE8" />
-              <PolarAngleAxis dataKey="metric" tick={{ fontSize: 9, fill: '#7E7770' }} />
+              <PolarGrid stroke="#E9EEF6" />
+              <PolarAngleAxis dataKey="metric" tick={{ fontSize: 9, fill: '#4A5677' }} />
               {sorted.map((wm, i) => (
                 <Radar key={wm.scenario_id}
                   name={`S${wm.scenario_number}`}
@@ -366,7 +366,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
       </div>
 
       {/* ── Comparison table ───────────────────────────────────────────────── */}
-      <div className="bg-white border border-warm-border/40 rounded-2xl overflow-hidden">
+      <div className="bg-white border border-warm-border/40 rounded-[12px] overflow-hidden">
         <div className="px-5 py-3 border-b border-warm-border/30">
           <div className="text-[12px] font-bold text-warm-text">Scenario Comparison Table</div>
         </div>
@@ -374,9 +374,9 @@ export default function WorldModelCompareView({ worldModels }: Props) {
           <table className="w-full text-[11px]">
             <thead>
               <tr className="border-b border-warm-border/20 bg-warm-bg/50">
-                <th className="px-4 py-2.5 text-left text-[9px] font-bold text-warm-muted uppercase tracking-wider">Metric</th>
+                <th className="px-4 py-2.5 text-left text-[11.5px] font-semibold text-warm-muted  ">Metric</th>
                 {sorted.map((wm, i) => (
-                  <th key={wm.scenario_id} className="px-4 py-2.5 text-left text-[9px] font-bold uppercase tracking-wider"
+                  <th key={wm.scenario_id} className="px-4 py-2.5 text-left text-[11.5px] font-semibold  "
                     style={{ color: SCENARIO_COLORS[i % SCENARIO_COLORS.length] }}>
                     S{wm.scenario_number} · {getStrategy(wm).label}
                   </th>
@@ -398,8 +398,8 @@ export default function WorldModelCompareView({ worldModels }: Props) {
                     const val     = row.getValue(wm);
                     const isBestS = wm.scenario_id === best.scenario_id;
                     return (
-                      <td key={wm.scenario_id} className={`px-4 py-2.5 font-semibold ${isBestS ? 'font-black' : ''}`}
-                        style={{ color: isBestS ? SCENARIO_COLORS[i % SCENARIO_COLORS.length] : '#2C2B29' }}>
+                      <td key={wm.scenario_id} className={`px-4 py-2.5 font-semibold ${isBestS ? 'font-bold' : ''}`}
+                        style={{ color: isBestS ? SCENARIO_COLORS[i % SCENARIO_COLORS.length] : '#0D1640' }}>
                         {val}
                         {isBestS && ri === 0 && <span className="ml-1.5 text-[8px] px-1 py-0.5 rounded bg-warm-border/30 text-warm-muted">BEST</span>}
                       </td>
@@ -420,7 +420,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
             const meta = getStrategy(wm);
             return (
               <div key={wm.scenario_id}
-                className="flex gap-4 px-4 py-4 rounded-2xl border bg-white"
+                className="flex gap-4 px-4 py-4 rounded-[12px] border bg-white"
                 style={{ borderColor: `${meta.color}25` }}>
                 <div className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
                   style={{ backgroundColor: `${meta.color}12` }}>
@@ -428,8 +428,8 @@ export default function WorldModelCompareView({ worldModels }: Props) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[12px] font-black text-warm-text">S{wm.scenario_number} — {meta.label}</span>
-                    <span className="text-[8px] font-bold uppercase px-1.5 py-0.5 rounded-full border"
+                    <span className="text-[12px] font-bold text-warm-text">S{wm.scenario_number} — {meta.label}</span>
+                    <span className="text-[11.5px] font-semibold  px-1.5 py-0.5 rounded-full border"
                       style={{ color: meta.color, borderColor: `${meta.color}40`, backgroundColor: `${meta.color}08` }}>
                       {wm.optimization_result.converged ? 'converged' : 'pending'}
                     </span>
@@ -447,7 +447,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
                 </div>
                 <div className="shrink-0 text-right flex flex-col gap-1">
                   <div className="text-[9px] text-warm-muted">Achieved</div>
-                  <div className="text-[18px] font-black"
+                  <div className="text-[18px] font-bold"
                     style={{ color: wm.optimization_result.converged ? '#16A34A' : '#D97706' }}>
                     {wm.optimization_result.final_egr_percentage}
                   </div>
@@ -464,7 +464,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
 
       {/* ── Recommendation ─────────────────────────────────────────────────── */}
       {latestComparison?.recommendation && (
-        <div className="flex gap-3 px-5 py-4 rounded-2xl border bg-white"
+        <div className="flex gap-3 px-5 py-4 rounded-[12px] border bg-white"
           style={{ borderColor: `${getStrategy(best).color}30`, backgroundColor: `${getStrategy(best).color}06` }}>
           <TrendingUp className="h-5 w-5 shrink-0 mt-0.5" style={{ color: getStrategy(best).color }} />
           <div>

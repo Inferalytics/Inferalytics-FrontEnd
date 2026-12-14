@@ -51,13 +51,13 @@ export default function BatchPanel() {
     <div className="flex flex-col gap-5 animate-float-up w-full max-w-[1280px] mx-auto pt-2 pb-12 font-sans select-none">
 
       {/* ── Header bar ─────────────────────────────────────────────── */}
-      <div className="bg-white border border-warm-border rounded-2xl shadow-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-warm-border rounded-[12px] shadow-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#FF5A1F] font-bold bg-[#FFF2EE] px-2.5 py-0.5 rounded-full border border-[#FFD4C5]">
+            <span className="text-[11.5px] tabular-nums   text-[#0E6BD8] font-semibold bg-[#EAF2FE] px-2.5 py-0.5 rounded-full border border-[#C9DCF7]">
               Batch Explorer
             </span>
-            <span className="text-[11px] text-warm-muted font-mono font-medium">
+            <span className="text-[11px] text-warm-muted tabular-nums font-medium">
               · {displayColumns.length} Active Columns
             </span>
           </div>
@@ -71,7 +71,7 @@ export default function BatchPanel() {
 
         <button
           onClick={() => navigate('/dashboard/dimensions')}
-          className="px-4 py-2.5 bg-[#FF5A1F] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-all shrink-0"
+          className="px-4 py-2.5 bg-[#0E6BD8] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-all shrink-0"
         >
           <span>Continue to Dimensions</span>
           <ArrowRight className="h-4 w-4" />
@@ -87,8 +87,8 @@ export default function BatchPanel() {
               onClick={() => toggleColumn(col)}
               className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
                 selectedCols.includes(col)
-                  ? 'bg-[#FF5A1F] text-white border-[#FF5A1F] shadow-xs'
-                  : 'bg-white text-warm-text border-warm-border hover:border-[#FF5A1F]/50 hover:bg-[#FAF9F7]'
+                  ? 'bg-[#0E6BD8] text-white border-[#0E6BD8] shadow-xs'
+                  : 'bg-white text-warm-text border-warm-border hover:border-[#0E6BD8]/50 hover:bg-[#F8FAFD]'
               }`}
             >
               {col}
@@ -99,18 +99,18 @@ export default function BatchPanel() {
 
       {/* ── Main split ─────────────────────────────────────────────── */}
       <div className="flex flex-col gap-4 w-full">
-        <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden flex flex-col min-h-[360px]">
+        <div className="bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden flex flex-col min-h-[360px]">
           {/* Table header */}
-          <div className="px-5 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/60 flex items-center justify-between">
+          <div className="px-5 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#F8FAFD]/60 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="h-7 w-7 rounded-lg bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center">
-                <Sparkles className="h-3.5 w-3.5 text-[#FF5A1F]" />
+              <div className="h-7 w-7 rounded-lg bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center">
+                <Sparkles className="h-3.5 w-3.5 text-[#0E6BD8]" />
               </div>
               <div>
                 <span className="text-[13px] font-bold text-warm-text block">
                   {latest?.file_name || 'Active Batch Dataset'}
                 </span>
-                <span className="text-[10px] text-warm-muted font-mono">
+                <span className="text-[10px] text-warm-muted tabular-nums">
                   {rows.length} rows · {displayColumns.length} columns loaded
                 </span>
               </div>
@@ -119,7 +119,7 @@ export default function BatchPanel() {
             {rows.length > 0 && (
               <button
                 onClick={exportCSV}
-                className="text-[11px] font-bold text-[#FF5A1F] bg-[#FFF2EE] border border-[#FFD4C5] px-3 py-1 rounded-xl hover:bg-[#FFE5DC] transition-colors cursor-pointer"
+                className="text-[11px] font-bold text-[#0E6BD8] bg-[#EAF2FE] border border-[#C9DCF7] px-3 py-1 rounded-xl hover:bg-[#D6E6FB] transition-colors cursor-pointer"
               >
                 Export CSV ↓
               </button>
@@ -141,12 +141,12 @@ export default function BatchPanel() {
             <>
               {/* Scrollable table */}
               <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)] custom-scrollbar">
-                <table className="w-full text-left border-collapse text-[12px] font-mono">
+                <table className="w-full text-left border-collapse text-[12px] tabular-nums">
                   <thead className="sticky top-0 z-10">
-                    <tr className="bg-[#FAF9F7] border-b border-warm-border text-warm-muted font-sans font-bold text-[11px]">
+                    <tr className="bg-[#F8FAFD] border-b border-warm-border text-warm-muted font-sans font-bold text-[11px]">
                       <th className="p-3 pl-4 w-10 text-warm-muted">#</th>
                       {displayColumns.map((col, ci) => (
-                        <th key={ci} className="p-3 pr-4 font-bold text-warm-muted uppercase tracking-wide whitespace-nowrap">
+                        <th key={ci} className="p-3 pr-4 font-semibold text-warm-muted   whitespace-nowrap">
                           {col}
                         </th>
                       ))}
@@ -156,11 +156,11 @@ export default function BatchPanel() {
                     {rows.map((row, ri) => (
                       <tr
                         key={ri}
-                        className="hover:bg-[#FAF9F7] transition-colors group"
+                        className="hover:bg-[#F8FAFD] transition-colors group"
                       >
-                        <td className="p-3 pl-4 font-mono text-[11px] text-warm-muted/60 group-hover:text-warm-muted">{ri + 1}</td>
+                        <td className="p-3 pl-4 tabular-nums text-[11px] text-warm-muted/60 group-hover:text-warm-muted">{ri + 1}</td>
                         {row.map((cell, ci) => (
-                          <td key={ci} className={`p-3 pr-4 font-mono text-[12px] whitespace-nowrap tabular-nums ${
+                          <td key={ci} className={`p-3 pr-4 tabular-nums text-[12px] whitespace-nowrap tabular-nums ${
                             ci === 0 ? 'font-semibold text-warm-text font-sans' : 'text-warm-muted'
                           }`}>
                             {cell}
@@ -173,11 +173,11 @@ export default function BatchPanel() {
               </div>
 
               {/* Footer */}
-              <div className="px-5 py-3 bg-[#FAF9F7] border-t border-warm-border flex items-center justify-between text-[11.5px] font-sans">
-                <span className="text-warm-muted font-mono">
+              <div className="px-5 py-3 bg-[#F8FAFD] border-t border-warm-border flex items-center justify-between text-[11.5px] font-sans">
+                <span className="text-warm-muted tabular-nums">
                   Displaying {rows.length} total rows
                 </span>
-                <span onClick={exportCSV} className="text-[#FF5A1F] font-bold hover:underline cursor-pointer">
+                <span onClick={exportCSV} className="text-[#0E6BD8] font-bold hover:underline cursor-pointer">
                   Export CSV →
                 </span>
               </div>

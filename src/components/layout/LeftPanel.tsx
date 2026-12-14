@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { flushSync } from 'react-dom';
-import { useUser, useAuth } from '@clerk/clerk-react';
+import { useAuth } from '@clerk/clerk-react';
 import { useStore, buildVisualTableFromContent, setForecastPageCache } from '../../store/useStore';
-import { Sparkles, Send, RefreshCw, Paperclip, Bot, ArrowRight, Loader2 } from 'lucide-react';
+import { Send, Paperclip, ArrowRight, Loader2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ProvenanceInspector from './ProvenanceInspector';
 import api from '../../api';
@@ -22,6 +22,10 @@ import { toolProgressLabel } from '../../lib/agentStream';
 import { BUILD_WORLD_MODEL_EVENT } from './panels/ConfigureBar';
 import { DATASET_ACTION_EVENT } from './panels/DatasetDesignTable';
 import { useWorkspaceProgress } from './useWorkspaceProgress';
+import { useUi } from '../../store/useUi';
+import { RESET_CONVERSATION_EVENT, PREFILL_COMPOSER_EVENT } from './TopBar';
+import { takePendingStart } from '../../lib/pendingStart';
+import { PanelLeftClose, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
 import type { DatasetAction, OptimizationSettings } from '../../types/api';
 import type { PipelinePhase } from '../../types';
 
@@ -106,6 +110,8 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
     | { type: 'section-header'; text: string }
     | { type: 'hr' }
     | { type: 'bullet'; text: string }
+    | { type: 'numbered'; n: string; text: string }
+    | { type: 'quote'; text: string }
     | { type: 'paragraph'; text: string }
     | { type: 'spacer' };
 
@@ -215,6 +221,15 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       blocks.push({ type: 'h3', text: trimmed.slice(4) });
     } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
       blocks.push({ type: 'bullet', text: trimmed.slice(2) });
+    } else if (trimmed.startsWith('>')) {
+      // consecutive "> " lines form one quote
+      const prev = blocks[blocks.length - 1];
+      const text = trimmed.replace(/^>\s?/, '');
+      if (prev && prev.type === 'quote') prev.text += `\n${text}`;
+      else blocks.push({ type: 'quote', text });
+    } else if (/^\d+[.)]\s+/.test(trimmed)) {
+      const m = trimmed.match(/^(\d+)[.)]\s+(.*)$/)!;
+      blocks.push({ type: 'numbered', n: m[1], text: m[2] });
     } else if (!trimmed) {
       blocks.push({ type: 'spacer' });
     } else {
@@ -241,7 +256,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         <div
           key={`code-${bIdx}`}
           className={`my-2.5 rounded-xl border overflow-hidden shadow-2xs select-text ${
-            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#FAF9F7]'
+            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#F8FAFD]'
           }`}
         >
           {block.language && block.language !== 'text' && block.language !== 'diagram' && (
@@ -267,7 +282,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       return (
         <div
           key={`sh-${bIdx}`}
-          className={`text-[13px] font-bold font-mono uppercase tracking-wide mt-3 mb-1 pt-2 border-t ${
+          className={`text-[13px] font-semibold mt-3 mb-1 pt-2 border-t ${
             isUser ? 'text-white border-white/20' : 'text-warm-text border-warm-border/40'
           }`}
         >
@@ -279,8 +294,8 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       const isResults = block.text.includes('RESULTS');
       return (
         <div key={`h1-${bIdx}`} className="flex items-center gap-2 mt-2.5 mb-1.5">
-          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#2C6E25] animate-pulse shrink-0" />}
-          <h3 className={`text-[13.5px] font-black tracking-tight uppercase font-mono ${isUser ? 'text-white' : 'text-warm-text'}`}>
+          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#0F7F4B] animate-pulse shrink-0" />}
+          <h3 className={`text-[14px] font-semibold ${isUser ? 'text-white' : 'text-ink'}`}>
             {processInline(block.text)}
           </h3>
         </div>
@@ -300,10 +315,26 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         </h5>
       );
     }
+    if (block.type === 'quote') {
+      return (
+        <div key={`q-${bIdx}`} className={`my-2 rounded-md px-3 py-2 text-[12.5px] leading-relaxed border-l-[3px] ${
+          isUser ? 'border-white/50 bg-white/10 text-white' : 'border-[#E2B45F] bg-[#FFF6E3] text-ink'}`}>
+          {block.text.split('\n').map((l, li) => <div key={li}>{processInline(l)}</div>)}
+        </div>
+      );
+    }
+    if (block.type === 'numbered') {
+      return (
+        <div key={`n-${bIdx}`} className="flex items-start gap-2 my-1 pl-1">
+          <span className={`${isUser ? 'text-white/80' : 'text-btn'} font-semibold select-none text-[12px] leading-relaxed tabular-nums min-w-[14px]`}>{block.n}.</span>
+          <div className={`flex-1 text-[12.5px] leading-relaxed ${isUser ? 'text-white/95' : 'text-ink'}`}>{processInline(block.text)}</div>
+        </div>
+      );
+    }
     if (block.type === 'bullet') {
       return (
         <div key={`b-${bIdx}`} className="flex items-start gap-2 my-1 pl-1">
-          <span className={`${isUser ? 'text-white/80' : 'text-[#FF5A1F]'} font-bold select-none text-[12px] leading-tight`}>•</span>
+          <span className={`${isUser ? 'text-white/80' : 'text-[#0E6BD8]'} font-bold select-none text-[12px] leading-tight`}>•</span>
           <div className={`flex-1 text-[12px] leading-relaxed ${isUser ? 'text-white/95' : 'text-warm-text/90'}`}>
             {processInline(block.text)}
           </div>
@@ -315,7 +346,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         <div key={`tbl-${bIdx}`} className={`my-2.5 overflow-x-auto rounded-xl border ${isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-white'} shadow-2xs`}>
           <table className="w-full text-left border-collapse text-[11px] font-sans">
             <thead>
-              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#FAF9F7] border-warm-border text-warm-text'} border-b text-[10px] font-mono uppercase font-bold`}>
+              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#F8FAFD] border-warm-border text-warm-text'} border-b text-[10px] font-mono uppercase font-bold`}>
                 {block.headers.map((h, hIdx) => (
                   <th key={hIdx} className={`py-2 px-2.5 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>
                     {processInline(h)}
@@ -325,7 +356,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
             </thead>
             <tbody className={isUser ? "divide-y divide-white/10" : "divide-y divide-warm-border/30"}>
               {block.rows.map((row, rIdx) => (
-                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#FFF2EE]/25 transition-colors"}>
+                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#EAF2FE]/25 transition-colors"}>
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
@@ -334,11 +365,11 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
                       }`}
                     >
                       {cell.includes('✓') ? (
-                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>
+                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>
                           {processInline(cell)}
                         </span>
                       ) : cell.startsWith('+') ? (
-                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>{processInline(cell)}</span>
+                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>{processInline(cell)}</span>
                       ) : (
                         processInline(cell)
                       )}
@@ -381,9 +412,7 @@ const cleanAgentReply = (rawText: string): string => {
 };
 
 export default function LeftPanel() {
-  const { user } = useUser();
   const { getToken } = useAuth();
-  const displayName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || 'User';
 
   const {
     conversation,
@@ -398,14 +427,11 @@ export default function LeftPanel() {
     addWorldModel,
     worldModels,
     setLatestForecast,
-    addForecastScenario,
     setForecastScenarios,
     latestForecast,
     egrTarget,
     setPipelineStage,
-    resetTableData,
     setVisualTable,
-    workspaceTable,
     setWorkspaceTable,
     datasetDesign,
     setDatasetDesign,
@@ -415,14 +441,16 @@ export default function LeftPanel() {
     setIsAwaitingDataSelection,
     setWorldModelSubView,
     leftSidebarOpen,
+    setLeftSidebarOpen,
     setPipelinePhase,
     setConfigureStep,
     updateConfigureStep,
   } = useStore();
+  const livePhase = useStore(s => s.pipelinePhase);
 
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
-  const { dataRows, scenarioCount } = useWorkspaceProgress();
+  const { scenarioCount } = useWorkspaceProgress();
   const [inputVal, setInputVal] = useState('');
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -638,23 +666,30 @@ export default function LeftPanel() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (pipelineFileRef.current) pipelineFileRef.current.value = '';
+    await uploadIntoPipeline(file);
+  };
 
+  // Upload a file for the agent's pipeline: the server matches it into the approved design
+  const uploadIntoPipeline = async (file: File) => {
+    const intoDesign = useStore.getState().datasetDesign?.status === 'approved';
     addMessage({ role: 'user', content: `Uploading: ${file.name}` });
-    addMessage({ role: 'ai', content: `Processing ${file.name} and combining with web benchmark data...` });
+    addMessage({ role: 'ai', content: intoDesign
+      ? `Reading ${file.name} and matching it to the rows and periods of your table…`
+      : `Processing ${file.name} and combining with web benchmark data...` });
     setIsOptimizing(true);
 
     try {
       const text = await file.text();
       const parsedRows = parseCsvString(text);
-      try { await api.uploadFile(file); } catch {}
+      try { await api.uploadFile(file, useStore.getState().activeBatchId); } catch {}
 
       const currentTable = useStore.getState().workspaceTable;
       if (parsedRows.length > 0 && currentTable?.columns?.length) {
         setWorkspaceTable(mergeWebTableWithFileData(currentTable, parsedRows, file.name));
       }
-      await sendMessage('upload_success');
+      await sendMessage('upload_success', true);
     } catch {
-      await sendMessage('upload_success');
+      await sendMessage('upload_success', true);
     }
   };
 
@@ -1064,6 +1099,16 @@ export default function LeftPanel() {
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    await ingestFile(file);
+  };
+
+  const ingestFile = async (file: File) => {
+    // A workspace with an approved table design takes files through the agent so they
+    // are matched into the design (same as "Upload my data file" in the data step)
+    if (useStore.getState().datasetDesign?.status === 'approved') {
+      await uploadIntoPipeline(file);
+      return;
+    }
 
     // Capture existing web benchmark data BEFORE clearing state
     const existingWebTable = useStore.getState().workspaceTable;
@@ -1094,7 +1139,7 @@ export default function LeftPanel() {
         console.warn('Client CSV parse notice:', parseErr);
       }
 
-      const res = await api.uploadFile(file);
+      const res = await api.uploadFile(file, useStore.getState().activeBatchId);
 
       if (syncBackendState) {
         await syncBackendState();
@@ -1173,318 +1218,267 @@ export default function LeftPanel() {
   const isThinking = conversation.some((m) => m.isTyping) || isOptimizing;
 
   // Next step navigation target
+  // One shortcut in the chat header to the most useful next view (the rail has all of them)
   const getNextStepInfo = (): { label: string; target: string } | null => {
+    const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
     if (!tab || tab === 'conversation') {
-      // The workflow happens here; only point elsewhere once there are results to see
-      const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
-      if (scenarioCount > 0) return { label: 'Scenarios', target: `/dashboard/scenarios${batchQ}` };
-      if (dataRows > 0) return { label: 'Dimensions', target: `/dashboard/dimensions${batchQ}` };
+      if (scenarioCount > 0) return { label: 'Results', target: `/dashboard/world-model${batchQ}` };
       return null;
     }
-    if (tab === 'dimensions' || tab === 'blueprint' || tab === 'ecr-build' || tab === 'ecr-batch') {
-      return {
-        label: 'Scenarios',
-        target: `/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-      };
-    }
-    if (tab === 'scenarios' || tab === 'ips-engine') {
-      return {
-        label: 'World Model',
-        target: `/dashboard/world-model${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-      };
-    }
-    return {
-      label: 'Conversation',
-      target: `/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-    };
+    if (tab === 'world-model' && scenarioCount > 1) return { label: 'Scenarios', target: `/dashboard/learning${batchQ}` };
+    return { label: 'Table', target: `/dashboard/conversation${batchQ}` };
   };
 
   const nextStep = getNextStepInfo();
 
+  // Share "the advisor is working" with the shell (status pill, chat rail dot)
+  const setUiBusy = useUi(s => s.setBusy);
+  useEffect(() => { setUiBusy(isThinking || isStreaming); }, [isThinking, isStreaming, setUiBusy]);
+
+  // Top bar → More → Clear conversation
+  useEffect(() => {
+    const onReset = () => {
+      useStore.setState({ conversation: [] });
+      historyRef.current = [];
+    };
+    window.addEventListener(RESET_CONVERSATION_EVENT, onReset);
+    return () => window.removeEventListener(RESET_CONVERSATION_EVENT, onReset);
+  }, []);
+
+  // Other views can put a question in the chat box ("Ask for a forecast" etc.)
+  useEffect(() => {
+    const onPrefill = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text !== 'string') return;
+      setLeftSidebarOpen(true);
+      setInputVal(text);
+      requestAnimationFrame(() => (document.querySelector('[data-testid=composer]') as HTMLTextAreaElement | null)?.focus());
+    };
+    window.addEventListener(PREFILL_COMPOSER_EVENT, onPrefill);
+    return () => window.removeEventListener(PREFILL_COMPOSER_EVENT, onPrefill);
+  }, [setLeftSidebarOpen]);
+
+  // Start screen hands over a first question and/or file for the new workspace
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current || !activeBatchId) return;
+    const pending = takePendingStart(activeBatchId);
+    if (!pending) return;
+    startedRef.current = true;
+    void (async () => {
+      if (pending.file) await ingestFile(pending.file);
+      // tell the assistant the file is already in the workspace so it shapes the table from it
+      const q = pending.question || (pending.file ? 'Build my table from the attached file' : '');
+      let note = '';
+      if (pending.file) {
+        note = `\n\nI attached ${pending.file.name}; it is already uploaded to this workspace. Use its rows and periods.`;
+        // CSV: spell out the shape so the table is designed to match the file
+        if (/\.csv$/i.test(pending.file.name)) {
+          try {
+            const rows = parseCsvString(await pending.file.text());
+            const cols = rows.length ? Object.keys(rows[0]) : [];
+            if (cols.length) {
+              const names = rows.map(r => String(r[cols[0]] ?? '').trim()).filter(Boolean).slice(0, 25);
+              note += `\nColumns: ${cols.join(', ')}.`;
+              if (names.length) note += `\nRows (${cols[0]}): ${names.join(', ')}${rows.length > names.length ? ', …' : ''}.`;
+            }
+          } catch { /* the note above is enough */ }
+        }
+      }
+      if (q) await sendMessage(q + note);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBatchId]);
+
+  const [copied, setCopied] = useState<number | null>(null);
+  const copyMessage = (idx: number, text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopied(idx);
+    setTimeout(() => setCopied(c => (c === idx ? null : c)), 1400);
+  };
+
+  const asideClass = `fixed lg:static top-[52px] lg:top-0 bottom-0 left-0 z-40 w-[360px] xl:w-[400px] max-w-[88vw] lg:h-full bg-white border-r border-line flex flex-col isolate shrink-0 transition-transform duration-300 ease-out ${
+    leftSidebarOpen ? 'translate-x-0 shadow-[var(--sh2)] lg:shadow-none' : '-translate-x-full lg:hidden'
+  }`;
+
   if (selectedProvenanceMetric !== null) {
     return (
-      <aside className={`fixed lg:static top-13 lg:top-0 left-0 z-40 w-[340px] sm:w-[380px] md:w-[420px] xl:w-[460px] 2xl:w-[500px] max-w-[85vw] h-full bg-white border-r border-warm-border/50 flex flex-col justify-between isolate shrink-0 font-sans transition-transform duration-300 ease-in-out ${
-        leftSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-      }`}>
+      <aside className={asideClass}>
         <ProvenanceInspector />
       </aside>
     );
   }
 
-  return (
-    <aside className={`fixed lg:static top-13 lg:top-0 left-0 z-40 w-[340px] sm:w-[380px] md:w-[420px] xl:w-[460px] 2xl:w-[500px] max-w-[85vw] h-full bg-white border-r border-warm-border/50 flex flex-col justify-between isolate shrink-0 font-sans transition-transform duration-300 ease-in-out shadow-sm ${
-      leftSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-    }`}>
-      {/* Header Matching Screenshot 2 */}
-      <div className="h-13 border-b border-warm-border/50 px-4 sm:px-5 flex items-center justify-between bg-white/95 backdrop-blur-sm shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-2xs">
-            <Bot className="h-4.5 w-4.5 text-[#FF5A1F]" />
-          </div>
-          <div>
-            <span className="text-[13px] font-bold text-warm-text block leading-tight">
-              Inferalytics Advisor
-            </span>
-            <span className="text-[10px] text-warm-muted font-mono font-medium">
-              Live Advisory Session
-            </span>
-          </div>
-        </div>
+  // Goal shortcuts only make sense once the table holds data the engine can use
+  const canRunGoals = scenarioCount > 0 || livePhase === 'configure' || livePhase === 'result';
+  const suggestions = canRunGoals ? ['Forecast +5%', 'Optimize +10%', 'Forecast -5%', 'Recommend'] : [];
 
-        <div className="flex items-center gap-1.5">
-          {nextStep && (
-            <button
-              onClick={() => navigate(nextStep.target)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF2EE] hover:bg-[#FFE5DC] text-[#FF5A1F] text-[11px] font-bold border border-[#FFD4C5] transition-all cursor-pointer shadow-2xs"
-              title={`View ${nextStep.label}`}
-            >
-              <span>{nextStep.label}</span>
-              <ArrowRight className="h-3 w-3" />
-            </button>
-          )}
-          <button
-            onClick={() => {
-              useStore.setState({
-                conversation: [],
-                workspaceTable: null,
-                visualTable: {
-                  years: { historical: [], projected: [] },
-                  growthMultiplier: 1.0,
-                  activeScenarioName: 'Baseline Model',
-                  rows: [],
-                },
-                worldModels: [],
-              });
-              historyRef.current = [];
-              resetTableData();
-            }}
-            className="p-1.5 rounded-lg hover:bg-warm-bg text-warm-muted hover:text-warm-text transition-colors cursor-pointer"
-            title="Reset conversation"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
+  return (
+    <aside className={asideClass} aria-label="Conversation" data-testid="conversation">
+      {/* Header */}
+      <div className="h-[50px] shrink-0 flex items-center gap-1.5 pl-4 pr-2 border-b border-line2">
+        <b className="flex-1 text-[14px] text-ink">Conversation</b>
+        {nextStep && (
+          <button className="v-btn ghost sm" onClick={() => navigate(nextStep.target)} title={`Open ${nextStep.label}`}>
+            {nextStep.label}<ArrowRight />
           </button>
-        </div>
+        )}
+        <button
+          className="v-ib sm"
+          title="Clear conversation (the table stays)"
+          aria-label="Clear conversation"
+          onClick={() => { useStore.setState({ conversation: [] }); historyRef.current = []; }}
+        >
+          <Trash2 />
+        </button>
+        <button className="v-ib sm" title="Hide (Ctrl+.)" aria-label="Hide conversation" onClick={() => setLeftSidebarOpen(false)} data-testid="chat-hide">
+          <PanelLeftClose />
+        </button>
       </div>
 
-      {/* Message Thread */}
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3.5 custom-scrollbar min-h-0 bg-[#FCFBF9]">
+      {/* Thread */}
+      <div className="flex-1 overflow-y-auto px-4 pt-4 pb-2 flex flex-col gap-4 custom-scrollbar min-h-0" aria-live="polite">
         {conversation.length === 0 && (
-          <div className="flex flex-col gap-3 my-auto text-center py-6 px-2">
-            <div className="h-10 w-10 rounded-2xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center mx-auto shadow-2xs">
-              <Sparkles className="h-5 w-5 text-[#FF5A1F]" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-[14px] font-bold text-warm-text">
-                How can I help you today?
-              </span>
-              <span className="text-[12px] text-warm-muted leading-relaxed max-w-xs mx-auto">
-                Ask a question, request scenario projections, or attach a dataset to begin.
-              </span>
-            </div>
+          <div className="my-auto text-center px-4 py-8 flex flex-col items-center gap-2">
+            <img src="/brand/inferalytics-icon.svg" alt="" className="w-9 h-9 mb-1" />
+            <div className="text-[15px] font-semibold text-ink">What do you want to work out?</div>
+            <div className="text-[13px] text-ink-muted max-w-[280px]">Describe a decision or a plan. I'll sketch the table while we talk.</div>
           </div>
         )}
 
         {conversation.map((msg, idx) => {
           const isAI = msg.role === 'ai';
+          if (msg.isTyping) {
+            return (
+              <div key={idx} className="v-msg-a">
+                <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+                <div className="mb flex items-center gap-1 pt-2">
+                  {[0, 150, 300].map(d => <span key={d} className="h-1.5 w-1.5 bg-blue rounded-full animate-typing-dot" style={{ animationDelay: `${d}ms` }} />)}
+                </div>
+              </div>
+            );
+          }
+          if (!isAI) {
+            return (
+              <div key={idx} className="v-msg-u select-text">
+                {renderFormattedText(msg.content, false)}
+              </div>
+            );
+          }
           return (
-            <div
-              key={idx}
-              className={`flex flex-col gap-1 max-w-[94%] animate-float-up ${
-                isAI ? 'self-start' : 'self-end'
-              }`}
-            >
-              {msg.isTyping ? (
-                <div className="bg-white border border-warm-border px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '0ms' }} />
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '150ms' }} />
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '300ms' }} />
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {!isAI && (
-                    <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wider font-mono text-right pr-1">
-                      {displayName}
-                    </span>
-                  )}
-                  <div
-                    className={`group relative px-3.5 py-3 text-[12.5px] leading-relaxed shadow-xs border select-text selection:bg-[#FF5A1F] selection:text-white max-w-full overflow-hidden ${
-                      isAI
-                        ? 'bg-[#FAF9F7] border-warm-border text-warm-text rounded-2xl rounded-tl-sm'
-                        : 'bg-[#1A1918] border-[#1A1918] text-white rounded-2xl rounded-tr-sm shadow-sm'
-                    }`}
-                  >
-                    {/* Copy Button on Hover */}
-                    <button
-                      onClick={() => navigator.clipboard.writeText(msg.content || '')}
-                      title="Copy message"
-                      className={`absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md text-[10px] font-sans flex items-center gap-1 shadow-xs cursor-pointer ${
-                        isAI ? 'bg-white hover:bg-warm-bg text-warm-muted hover:text-warm-text border border-warm-border/60' : 'bg-white/10 hover:bg-white/20 text-white/80'
-                      }`}
-                    >
-                      <span>Copy</span>
-                    </button>
+            <div key={idx} className="v-msg-a group">
+              <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+              <div className="mb select-text">
+                {renderFormattedText(msg.content, false)}
 
-                    {renderFormattedText(msg.content, !isAI)}
-
-                    {/* Suggestion Chips */}
-                    {isAI && msg.chips && msg.chips.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2.5 pt-2.5 border-t border-warm-border/50">
-                        {msg.chips.map((chip, cIdx) => (
-                          <button
-                            key={cIdx}
-                            onClick={() => void sendMessage(chip.replace(/^\+\s*/, ''))}
-                            className="px-2.5 py-1 rounded-full bg-white hover:bg-[#FFF2EE] text-warm-text hover:text-[#FF5A1F] text-[11px] font-medium transition-colors cursor-pointer border border-warm-border hover:border-[#FFD4C5] shadow-2xs"
-                          >
-                            + {chip.replace(/^\+\s*/, '')}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Action Confirmation Banner */}
-                    {isAI && msg.banner && (() => {
-                      const isDone = isBannerActionDone(msg.banner.actionType);
-                      return (
-                        <div className={`mt-2.5 p-2.5 border rounded-xl flex flex-col gap-2 shadow-sm transition-all ${
-                          isDone ? 'bg-secondary/40 border-warm-border/60 opacity-75' : 'bg-sage-light border-sage-border'
-                        }`}>
-                          <span className="text-[11px] font-semibold text-warm-text">
-                            {msg.banner.label}
-                          </span>
-                          <button
-                            onClick={() => handleBannerAction(msg.banner!.actionType)}
-                            disabled={isThinking || isDone}
-                            className={`w-full py-1.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all ${
-                              isDone
-                                ? 'bg-warm-bg border border-warm-border text-warm-muted cursor-not-allowed'
-                                : 'bg-sage hover:bg-sage/90 text-white cursor-pointer'
-                            }`}
-                          >
-                            {isThinking && !isDone ? (
-                              <RefreshCw className="h-3 w-3 animate-spin" />
-                            ) : null}
-                            {isDone ? `✓ ${msg.banner.buttonText.replace(' →', '')} Executed` : msg.banner.buttonText}
-                          </button>
-                        </div>
-                      );
-                    })()}
+                {msg.chips && msg.chips.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    {msg.chips.map((chip, cIdx) => (
+                      <button key={cIdx} className="v-chip" style={{ height: 30, fontSize: 12.5 }} onClick={() => void sendMessage(chip.replace(/^\+\s*/, ''))}>
+                        {chip.replace(/^\+\s*/, '')}
+                      </button>
+                    ))}
                   </div>
-                </div>
-              )}
+                )}
+
+                {msg.banner && (() => {
+                  const isDone = isBannerActionDone(msg.banner.actionType);
+                  return (
+                    <div className="mt-2.5 p-3 border border-line rounded-[10px] bg-page flex flex-col gap-2">
+                      <span className="text-[12.5px] font-semibold text-ink">{msg.banner.label}</span>
+                      <button
+                        onClick={() => handleBannerAction(msg.banner!.actionType)}
+                        disabled={isThinking || isDone}
+                        className={`v-btn sm ${isDone ? 'sec' : 'primary'}`}
+                      >
+                        {isThinking && !isDone && <span className="v-spin" />}
+                        {isDone ? `Done: ${msg.banner.buttonText.replace(' →', '')}` : msg.banner.buttonText}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+              <button
+                className="v-ib sm absolute -right-1.5 -top-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                title="Copy"
+                aria-label="Copy message"
+                onClick={() => copyMessage(idx, msg.content || '')}
+              >
+                {copied === idx ? <CheckIcon /> : <Copy />}
+              </button>
             </div>
           );
         })}
 
-        {/* Animated Thinking Bubble */}
         {isStreaming && (
-          <div className="flex flex-col gap-1 max-w-[90%] self-start animate-float-up">
-            <div className="px-3.5 py-2.5 bg-[#FFF2EE] border border-[#FFD4C5] rounded-2xl rounded-tl-sm shadow-2xs flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 text-[#FF5A1F] animate-spin shrink-0" />
-              <span className="text-[12px] font-medium text-[#FF5A1F]">Fetching benchmarks live…</span>
-            </div>
+          <div className="v-msg-a">
+            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+            <div className="mb flex items-center gap-2 text-ink-muted pt-1"><span className="v-spin" />Researching figures on the web…</div>
           </div>
         )}
-        {/* Live streamed reply */}
         {streamingReply && (
-          <div className="flex flex-col gap-1 max-w-[94%] self-start">
-            <div className="px-3.5 py-3 text-[12.5px] leading-relaxed shadow-xs border select-text max-w-full overflow-hidden bg-[#FAF9F7] border-warm-border text-warm-text rounded-2xl rounded-tl-sm">
-              {renderFormattedText(streamingReply, false)}
-            </div>
+          <div className="v-msg-a">
+            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+            <div className="mb select-text">{renderFormattedText(streamingReply, false)}</div>
           </div>
         )}
         {isThinking && !streamingReply && (
-          <div className="flex flex-col gap-1 max-w-[90%] self-start animate-float-up">
-            <div className="px-3.5 py-2.5 bg-[#FAF9F7] border border-warm-border text-warm-text rounded-2xl rounded-tl-sm shadow-2xs flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 text-[#FF5A1F] animate-spin shrink-0" />
-              <span className="text-[12px] font-medium text-warm-muted">{agentActivity ?? 'AI is processing request...'}</span>
-            </div>
+          <div className="v-msg-a" data-testid="thinking">
+            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+            <div className="mb flex items-center gap-2 text-ink-muted pt-1"><span className="v-spin" />{agentActivity ?? 'Thinking…'}</div>
           </div>
         )}
 
         <div ref={threadEndRef} />
       </div>
 
-      {/* Quick Suggestion Chips */}
-      <div className="px-3.5 py-2 border-t border-warm-border/50 bg-white flex flex-wrap items-center gap-1.5 shrink-0">
-        <span className="text-[10px] font-bold text-warm-muted uppercase mr-1 font-mono">Ask AI:</span>
-        {[
-          'Forecast +5%',
-          'Optimize +10%',
-          'Forecast -5%',
-          'Recommend',
-          'Reset',
-        ].map((chip) => (
+      {/* Footer: suggestions + composer */}
+      <div className="shrink-0 px-3 pb-3 pt-2 flex flex-col gap-2">
+        {suggestions.length > 0 && <div className="flex flex-wrap gap-1.5">
+          {suggestions.map(chip => (
+            <button key={chip} className="v-chip" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={() => void sendMessage(chip)} disabled={isThinking}>
+              {chip}
+            </button>
+          ))}
+        </div>}
+
+        <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv,.xlsx,.xls,.docx,.doc,.json" className="hidden" />
+
+        <div className="border border-line rounded-[10px] bg-white focus-within:border-[#B9CCEA] focus-within:shadow-[var(--sh2)] transition-all flex items-end gap-1 p-1.5 pl-1">
           <button
-            key={chip}
-            onClick={() => void sendMessage(chip)}
+            type="button"
+            className="v-ib sm"
+            onClick={() => fileInputRef.current?.click()}
             disabled={isThinking}
-            className="px-2.5 py-1 rounded-full bg-[#FAF9F7] hover:bg-[#FFF2EE] border border-warm-border text-[11px] font-medium text-warm-text hover:text-[#FF5A1F] hover:border-[#FFD4C5] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+            title="Attach CSV, Excel or JSON"
+            aria-label="Attach a data file"
           >
-            {chip}
+            <Paperclip />
           </button>
-        ))}
-      </div>
-
-      {/* Hidden File Input */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileUpload}
-        accept=".csv,.xlsx,.xls,.docx,.doc,.json"
-        className="hidden"
-      />
-
-      {/* Input Composer */}
-      <div className="p-3 border-t border-warm-border/50 bg-white shrink-0">
-        <div className="relative border border-warm-border bg-[#FAF9F7]/70 rounded-xl shadow-2xs focus-within:ring-2 focus-within:ring-[#FF5A1F]/30 focus-within:border-[#FF5A1F] focus-within:bg-white transition-all overflow-hidden flex flex-col justify-between min-h-[70px]">
           <textarea
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isThinking}
-            placeholder="Ask a question or test 'what-if'..."
-            className="w-full px-3 py-2 text-[12.5px] text-warm-text bg-transparent placeholder-warm-muted/70 border-none outline-none focus:ring-0 resize-none max-h-16 disabled:opacity-50 font-sans"
+            rows={1}
+            placeholder={isThinking ? (agentActivity ?? 'Working…') : 'Ask, or describe a change…'}
+            aria-label="Message"
+            data-testid="composer"
+            className="flex-1 min-w-0 border-0 resize-none bg-transparent text-[14px] leading-[1.45] text-ink placeholder:text-faint outline-none py-1.5 max-h-36 field-sizing-content disabled:opacity-60"
           />
-          <div className="px-2.5 pb-1.5 flex justify-between items-center bg-transparent">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isThinking}
-                className="p-1 rounded-lg text-warm-muted hover:text-warm-text hover:bg-warm-bg transition-colors cursor-pointer disabled:opacity-50"
-                title="Attach CSV, Excel, or JSON data"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-              </button>
-              <span className="text-[9px] text-warm-muted/70 font-mono font-medium">
-                ⏎ to send · ⇧⏎ for new line
-              </span>
-            </div>
-            <button
-              onClick={handleSend}
-              disabled={!inputVal.trim() || isThinking}
-              className={`h-6.5 w-6.5 rounded-lg flex items-center justify-center transition-all shadow-xs ${
-                inputVal.trim() && !isThinking
-                  ? 'bg-[#FF5A1F] text-white hover:opacity-90 cursor-pointer'
-                  : 'bg-warm-bg text-warm-muted pointer-events-none'
-              }`}
-            >
-              {isThinking ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
+          <button
+            onClick={handleSend}
+            disabled={!inputVal.trim() || isThinking}
+            className="v-btn primary sm !w-8 !px-0"
+            aria-label="Send"
+            data-testid="send"
+          >
+            {isThinking ? <Loader2 className="animate-spin" /> : <Send />}
+          </button>
         </div>
       </div>
-      <input
-        ref={pipelineFileRef}
-        type="file"
-        accept=".csv,.xlsx,.xls,.json"
-        className="hidden"
-        onChange={handlePipelineFileInput}
-      />
+
+      <input ref={pipelineFileRef} type="file" accept=".csv,.xlsx,.xls,.json" className="hidden" onChange={handlePipelineFileInput} />
       {showDataSourceModal && (
         <DataSourceModal
           onYes={handleModalYes}

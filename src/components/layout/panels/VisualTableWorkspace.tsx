@@ -1,15 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Download, CheckCircle2, TrendingUp, TrendingDown, Layers, ArrowRight, Table2, GitBranch, Zap, Network, LayoutGrid, Scale } from 'lucide-react';
+import { Sparkles, Download, CheckCircle2, Layers, ArrowRight, Table2, GitBranch, Zap, Network, LayoutGrid, Scale } from 'lucide-react';
 import type { WorldModelTreeType } from '../../../types/api';
 import { useStore } from '../../../store/useStore';
-import WorldModelCanvasTree from '../../chat/WorldModelCanvasTree';
+import { TreeCanvas, RowInspector, treeRows, type ResultRow } from '../../v4/ResultsViews';
+import { fmtPct, STRATEGY_NAME, STRATEGY_DESC } from '../../v4/format';
 import WorldModelCompareView from '../../chat/WorldModelCompareView';
 import CombinedSpreadsheetTable from './CombinedSpreadsheetTable';
 import ConfigureBar from './ConfigureBar';
 import DatasetDesignTable from './DatasetDesignTable';
 import EstimatesBanner from './EstimatesBanner';
-import PipelineStepper from './PipelineStepper';
 import { useWorkspaceProgress } from '../useWorkspaceProgress';
 import { exportWorkspaceTableToCsv } from '../../../lib/workspaceTableUtils';
 import { designToCsv } from '../../../lib/datasetDesign';
@@ -24,7 +24,6 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
   const {
     visualTable,
     updateTableCell,
-    resetTableData,
     activeBatchId,
     datasetDesign,
     worldModels,
@@ -38,7 +37,6 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
     isAwaitingDataSelection,
     worldModelSubView,
     setWorldModelSubView,
-    pipelinePhase,
     configureStep,
     toggleConfigureLock,
   } = useStore();
@@ -206,10 +204,17 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
   // ─────────────────────────────────────────────────────────────────────────────
   // Active World Model Tree Synthesized for Interactive Canvas
   // ─────────────────────────────────────────────────────────────────────────────
+  // newest model of this workspace (its id keys the saved tree layout)
+  const latestBatchModel = useMemo(
+    () => [...worldModels].filter(w => !activeBatchId || w.batch_id === activeBatchId).sort((a, b) => b.scenario_number - a.scenario_number)[0],
+    [worldModels, activeBatchId],
+  );
+  const [openTreeRow, setOpenTreeRow] = useState<ResultRow | null>(null);
+  const modelStrategy = latestBatchModel?.growth_strategy ?? 'balanced';
+  const modelConverged = latestBatchModel ? latestBatchModel.status === 'converged' : true;
+
   const activeTree: WorldModelTreeType = useMemo(() => {
-    const existing = activeBatchId
-      ? worldModels.find(w => w.batch_id === activeBatchId)?.world_model_tree
-      : worldModels[0]?.world_model_tree;
+    const existing = latestBatchModel?.world_model_tree;
     if (existing && existing.macro_categories && existing.macro_categories.length > 0) {
       return existing;
     }
@@ -336,7 +341,8 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
       },
       macro_categories
     };
-  }, [worldModels, activeBatchId, factorRows, optimisationResult, egrTarget, portfolioTotals]);
+  }, [latestBatchModel, factorRows, optimisationResult, egrTarget, portfolioTotals]);
+  const treeRowsForCanvas = useMemo(() => treeRows(activeTree), [activeTree]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // CSV Export Handlers
@@ -352,7 +358,6 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
   // A batch with a dataset design uses it as its spreadsheet at every step: the real file / web
   // values are merged into it, and its rows are what the Configure step locks.
   const showDesign = Boolean(datasetDesign && tableWorkspaceViewMode === 'grid');
-  const stepperPhase = pipelinePhase === 'idle' && showDesign && datasetDesign?.status === 'draft' ? 'design' : pipelinePhase;
 
   // Share of estimated values behind the latest world model built from a dataset design
   const latestWorldModel = batchModels[batchModels.length - 1];
@@ -543,135 +548,74 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
     return totals;
   }, [activeTableRows, allYears]);
 
+  const viewTitle = tableWorkspaceViewMode === 'compare'
+    ? 'Compare scenarios'
+    : tableWorkspaceViewMode === 'world_model'
+    ? 'World model'
+    : showDesign
+    ? 'Your table'
+    : workspaceTitle;
+  const viewMeta = tableWorkspaceViewMode === 'compare'
+    ? `${batchModels.length} ${batchModels.length === 1 ? 'scenario' : 'scenarios'} evaluated`
+    : showDesign && datasetDesign
+    ? `${datasetDesign.granularity === 'yearly' ? 'Yearly' : 'Quarterly'} · built with the advisor`
+    : visualTable.activeScenarioName || '';
+
   return (
-    <div className="w-full h-full min-h-0 bg-white rounded-2xl border border-warm-border/70 overflow-hidden flex flex-col font-sans animate-fade-in" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 4px 20px rgba(0,0,0,0.04)' }}>
-      
-      {/* ── Top Header Toolbar ── */}
-      <div className="shrink-0 px-5 pt-4 pb-3.5 border-b border-[#EDEAE4] bg-white flex flex-col gap-3">
-        {/* Top Row: Title & meta */}
-        <div className="flex items-start justify-between gap-3 min-w-0">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest font-extrabold px-2 py-0.5 rounded-md border whitespace-nowrap shrink-0 ${
-                tableWorkspaceViewMode === 'compare'
-                  ? 'text-[#5B50A0] bg-[#F0EEF8] border-[#D5D0EC]'
-                  : 'text-[#FF5A1F] bg-[#FFF2EE] border-[#FFD4C5]/80'
-              }`}>
-                {tableWorkspaceViewMode === 'compare' ? '◈ Comparison' : tableWorkspaceViewMode === 'world_model' ? '◈ World Model' : '◈ Dimensions'}
-              </span>
-              {tableWorkspaceViewMode === 'compare' ? (
-                <span className="text-[11px] text-warm-muted font-medium truncate">
-                  {batchModels.length} {batchModels.length === 1 ? 'Scenario' : 'Scenarios'} Evaluated
-                </span>
-              ) : showDesign && datasetDesign ? (
-                <span className="text-[11px] text-warm-muted font-medium truncate">
-                  {datasetDesign.granularity === 'yearly' ? 'Yearly' : 'Quarterly'} · built with the advisor
-                </span>
-              ) : visualTable.activeScenarioName ? (
-                <span className="text-[11px] text-warm-muted font-medium truncate">
-                  {visualTable.activeScenarioName}
-                </span>
-              ) : null}
-            </div>
-            <h2 className="text-[15px] sm:text-[17px] font-bold text-warm-text tracking-tight truncate mt-0.5">
-              {tableWorkspaceViewMode === 'compare'
-                ? 'Scenario Comparison & Strategy Evaluation'
-                : tableWorkspaceViewMode === 'world_model'
-                ? 'World Model Factor & Driver Matrix'
-                : showDesign
-                ? 'Dataset Design'
-                : workspaceTitle}
-            </h2>
+    <div className="w-full h-full min-h-0 bg-white overflow-hidden flex flex-col animate-fade-in" data-testid="table-view">
+
+      {/* ── Header ── */}
+      <div className="shrink-0 px-5 pt-4 pb-3 border-b border-line2 bg-white flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3 min-w-0 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="v-h truncate">{viewTitle}</h2>
+            {viewMeta && <div className="v-sec-s truncate mt-0.5">{viewMeta}</div>}
           </div>
 
-          {/* Right-side actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#E5E1D8] bg-white hover:bg-[#FAF9F7] text-warm-text text-[11px] font-semibold transition-all cursor-pointer"
-              title="Download CSV"
-            >
-              <Download className="h-3.5 w-3.5 text-warm-muted" />
-              <span className="hidden sm:inline">Export</span>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="v-seg" role="group" aria-label="View">
+              <button aria-pressed={tableWorkspaceViewMode === 'grid'} onClick={() => setTableWorkspaceViewMode('grid')} data-testid="mode-grid">
+                <Table2 />Table
+              </button>
+              <button
+                aria-pressed={tableWorkspaceViewMode === 'world_model'}
+                onClick={() => !isAwaitingDataSelection && setTableWorkspaceViewMode('world_model')}
+                disabled={isAwaitingDataSelection}
+                title={isAwaitingDataSelection ? 'Answer the data source question first' : 'Drivers behind the result'}
+                className={isAwaitingDataSelection ? 'opacity-40 cursor-not-allowed' : ''}
+                data-testid="mode-world"
+              >
+                <Layers />World model
+              </button>
+              <button aria-pressed={tableWorkspaceViewMode === 'compare'} onClick={() => setTableWorkspaceViewMode('compare')} data-testid="mode-compare">
+                <Scale />Compare
+                {batchModels.length > 0 && <span className="v-tag blue" style={{ padding: '0 5px' }}>{batchModels.length}</span>}
+              </button>
+            </div>
+            <button className="v-btn sec sm" onClick={handleExportCSV} title="Download CSV" data-testid="export-csv">
+              <Download />Export
             </button>
-            {/* Contextual: never competes with "Build world model" during Configure */}
             {!configureStep && hasValidWorkspaceTable && (
               <button
-                onClick={() => navigate(`/dashboard/${scenarioCount > 0 ? 'scenarios' : 'dimensions'}${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-                className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#FF5A1F] hover:bg-[#E54E17] text-white text-[11px] font-bold transition-all cursor-pointer"
+                className="v-btn primary sm"
+                onClick={() => navigate(`/dashboard/${scenarioCount > 0 ? 'learning' : 'dimensions'}${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
               >
-                <span>{scenarioCount > 0 ? 'Scenarios' : 'Dimensions'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                {scenarioCount > 0 ? 'Scenarios' : 'Structure'}<ArrowRight />
               </button>
             )}
           </div>
         </div>
 
-        <PipelineStepper phase={stepperPhase} />
-
         {tableWorkspaceViewMode !== 'grid' && estimatedShare > 0 && (
           <EstimatesBanner share={estimatedShare} />
         )}
 
-        {/* Bottom Row: View toggle + What-If */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          {/* View Mode Toggle (3-way: Spreadsheet, World Model, Comparison) */}
-          <div className="flex items-center gap-0.5 bg-[#F2EFE9] p-0.5 rounded-lg border border-[#E5E1D8] shrink-0">
-            <button
-              onClick={() => setTableWorkspaceViewMode('grid')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                tableWorkspaceViewMode === 'grid'
-                  ? 'bg-white text-warm-text shadow-xs font-bold border border-[#E5E1D8]'
-                  : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <Table2 className="h-3 w-3" />
-              <span>Spreadsheet</span>
-            </button>
-            <button
-              onClick={() => !isAwaitingDataSelection && setTableWorkspaceViewMode('world_model')}
-              disabled={isAwaitingDataSelection}
-              title={isAwaitingDataSelection ? 'Respond to the data source prompt first' : undefined}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all ${
-                isAwaitingDataSelection
-                  ? 'opacity-40 cursor-not-allowed text-warm-muted'
-                  : tableWorkspaceViewMode === 'world_model'
-                    ? 'bg-[#FF5A1F] text-white font-bold cursor-pointer'
-                    : 'text-warm-muted hover:text-warm-text cursor-pointer'
-              }`}
-            >
-              <Layers className="h-3 w-3" />
-              <span>World Model</span>
-            </button>
-            <button
-              onClick={() => setTableWorkspaceViewMode('compare')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                tableWorkspaceViewMode === 'compare'
-                  ? 'bg-[#5B50A0] text-white font-bold'
-                  : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <Scale className="h-3 w-3" />
-              <span>Comparison</span>
-              {batchModels.length > 0 && (
-                <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
-                  tableWorkspaceViewMode === 'compare'
-                    ? 'bg-white/25 text-white'
-                    : 'bg-[#E5E1D8] text-[#5B50A0]'
-                }`}>
-                  {batchModels.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {/* What-If Scenario Pills: ask the advisor for a scenario. Only once a world model exists,
-              and never while designing or configuring (they would start a separate run). */}
-          {!configureStep && !showDesign && batchModels.length > 0 && <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-bold text-warm-muted/70 uppercase tracking-wider font-mono">Scenario:</span>
+        {!configureStep && !showDesign && batchModels.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[12px] text-faint mr-1">Try a scenario</span>
             {[
-              { delta: -10, label: '-10%' },
-              { delta: -5,  label: '-5%' },
+              { delta: -10, label: '−10%' },
+              { delta: -5,  label: '−5%' },
               { delta: 0,   label: 'Base' },
               { delta: 5,   label: '+5%' },
               { delta: 10,  label: '+10%' },
@@ -682,18 +626,15 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                 <button
                   key={sc.delta}
                   onClick={() => handleWhatIfClick(sc.delta, sc.delta === 0 ? 'Baseline Model' : `${sc.label} Scenario`)}
-                  className={`h-6 px-2.5 rounded-full text-[10.5px] font-mono font-semibold transition-all cursor-pointer border ${
-                    isSelected
-                      ? 'bg-[#FF5A1F] text-white border-[#FF5A1F] font-bold'
-                      : 'bg-white text-warm-text border-[#E5E1D8] hover:border-[#FF5A1F]/50 hover:text-[#FF5A1F]'
-                  }`}
+                  className={`v-chip ${isSelected ? '!border-btn !text-btn !bg-tint' : ''}`}
+                  style={{ height: 26, fontSize: 12, padding: '0 9px' }}
                 >
                   {sc.label}
                 </button>
               );
             })}
-          </div>}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* ── Content View ── */}
@@ -711,9 +652,9 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           />
         </>
       ) : !hasValidWorkspaceTable && activeTableRows.length === 0 && factorRows.length === 0 ? (
-        <div className="flex-1 min-h-[460px] flex flex-col items-center justify-center p-8 sm:p-16 text-center bg-[#FAF9F7]/40">
-          <div className="h-16 w-16 rounded-2xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center mb-4 shadow-xs">
-            <Table2 className="h-8 w-8 text-[#FF5A1F]" />
+        <div className="flex-1 min-h-[460px] flex flex-col items-center justify-center p-8 sm:p-16 text-center bg-[#F8FAFD]/40">
+          <div className="h-16 w-16 rounded-[12px] bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center mb-4 shadow-xs">
+            <Table2 className="h-8 w-8 text-[#0E6BD8]" />
           </div>
           <h3 className="text-xl font-bold text-warm-text tracking-tight mb-2">
             Dynamic Workspace Ready
@@ -727,7 +668,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                 const fileInput = document.getElementById('chat-file-upload');
                 if (fileInput) fileInput.click();
               }}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5A1F] hover:opacity-90 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0E6BD8] hover:opacity-90 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
             >
               <Sparkles className="h-4 w-4" />
               <span>Upload Dataset (CSV)</span>
@@ -739,7 +680,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           {/* Compare View Sub-header */}
           <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
             <div className="flex items-center gap-2">
-              <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#5B50A0] font-bold bg-[#F0EEF8] px-2.5 py-0.5 rounded-full border border-[#D5D0EC]">
+              <span className="text-[11.5px] tabular-nums   text-[#172C8A] font-semibold bg-[#EEF1FB] px-2.5 py-0.5 rounded-full border border-[#C9D3E5]">
                 ◈ Multi-Scenario Comparison
               </span>
               <span className="text-xs font-semibold text-warm-text">
@@ -749,7 +690,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
 
             <button
               onClick={() => navigate(`/dashboard/world-model${activeBatchId ? `?batch=${activeBatchId}` : ''}&view=compare`)}
-              className="text-[11.5px] font-bold text-[#5B50A0] hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-[11.5px] font-bold text-[#172C8A] hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>Full Page Compare View</span>
               <ArrowRight className="h-3 w-3" />
@@ -757,13 +698,13 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           </div>
 
           {scenarioCompare && scenarioCompare.scenarios?.length > 0 && (
-            <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden shrink-0">
+            <div className="bg-white rounded-[12px] border border-warm-border shadow-card overflow-hidden shrink-0">
               <div className="px-4 py-3 border-b border-warm-border/60 flex items-center justify-between flex-wrap gap-2">
                 <span className="text-[12.5px] font-bold text-warm-text">
                   Forecast Scenario Comparison
                   {scenarioCompare.unique_periods?.length ? ` — ${scenarioCompare.unique_periods[0]}${scenarioCompare.unique_periods.length > 1 ? ` → ${scenarioCompare.unique_periods[scenarioCompare.unique_periods.length - 1]}` : ''}` : ''}
                 </span>
-                <span className="text-[10px] font-bold text-[#5B50A0] uppercase px-2 py-0.5 rounded-full bg-[#F0EEF8] border border-[#D5D0EC]">
+                <span className="text-[11.5px] font-semibold text-[#172C8A]  px-2 py-0.5 rounded-full bg-[#EEF1FB] border border-[#C9D3E5]">
                   {scenarioCompare.multi_period ? 'Ranked by Growth Rate' : 'Ranked by Forecasted Value'}
                 </span>
               </div>
@@ -771,11 +712,11 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-warm-border/50 bg-warm-bg/40">
-                      <th className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Rank</th>
-                      <th className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Scenario</th>
-                      <th className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Period</th>
-                      <th className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Forecasted Value</th>
-                      <th className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Growth Rate</th>
+                      <th className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted  ">Rank</th>
+                      <th className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted  ">Scenario</th>
+                      <th className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted  ">Period</th>
+                      <th className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted  ">Forecasted Value</th>
+                      <th className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted  ">Growth Rate</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -783,13 +724,13 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                       <tr key={`${s.rank}-${s.scenario_number}`} className="border-b border-warm-border/30">
                         <td className="px-4 py-2 text-[12px] font-bold text-warm-text">#{s.rank}</td>
                         <td className="px-4 py-2 text-[12px] font-semibold text-warm-text">{s.scenario_label || `Scenario ${s.scenario_number}`}</td>
-                        <td className="px-4 py-2 text-[11.5px] font-mono text-warm-muted">{s.target_period}</td>
-                        <td className="px-4 py-2 text-[12px] font-mono font-bold text-[#5B50A0]">
+                        <td className="px-4 py-2 text-[11.5px] tabular-nums text-warm-muted">{s.target_period}</td>
+                        <td className="px-4 py-2 text-[12px] tabular-nums font-bold text-[#172C8A]">
                           {s.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                         </td>
                         <td
                           className="px-4 py-2 text-[11.5px] font-bold"
-                          style={{ color: (s.predicted_growth_rate_percentage || '').startsWith('-') ? '#DC2626' : '#5E7D55' }}
+                          style={{ color: (s.predicted_growth_rate_percentage || '').startsWith('-') ? '#DC2626' : '#0F7B55' }}
                         >
                           {s.predicted_growth_rate_percentage || '—'}
                         </td>
@@ -799,7 +740,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                 </table>
               </div>
               {scenarioCompare.recommendation && (
-                <div className="px-4 py-3 border-t border-warm-border/50 bg-[#FAF9F7] text-[11.5px] text-warm-text leading-relaxed">
+                <div className="px-4 py-3 border-t border-warm-border/50 bg-[#F8FAFD] text-[11.5px] text-warm-text leading-relaxed">
                   {scenarioCompare.recommendation}
                 </div>
               )}
@@ -809,7 +750,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           {batchModels.length > 0 && <WorldModelCompareView worldModels={batchModels} />}
 
           {workspaceTable && workspaceTable.columns?.some(c => c.id.startsWith('scenario') || c.id.startsWith('forecast')) && (
-            <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden shrink-0">
+            <div className="bg-white rounded-[12px] border border-warm-border shadow-card overflow-hidden shrink-0">
               <div className="px-4 py-3 border-b border-warm-border/60">
                 <span className="text-[12.5px] font-bold text-warm-text">Full Scenario &amp; Forecast Matrix</span>
               </div>
@@ -818,7 +759,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                   <thead>
                     <tr className="border-b border-warm-border/50 bg-warm-bg/40">
                       {workspaceTable.columns.map(col => (
-                        <th key={col.id} className="px-4 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide whitespace-nowrap">
+                        <th key={col.id} className="px-4 py-2 text-[11.5px] font-semibold text-warm-muted   whitespace-nowrap">
                           {col.name}
                         </th>
                       ))}
@@ -835,7 +776,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                               ? val.toLocaleString(undefined, { maximumFractionDigits: 4 })
                               : String(val);
                           return (
-                            <td key={col.id} className="px-4 py-2 text-[11.5px] font-mono text-warm-text whitespace-nowrap">
+                            <td key={col.id} className="px-4 py-2 text-[11.5px] tabular-nums text-warm-text whitespace-nowrap">
                               {display}
                             </td>
                           );
@@ -856,118 +797,110 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
             <div className="flex flex-col gap-4 animate-pulse">
               {/* Sub-view switcher placeholder */}
               <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-                <div className="flex items-center gap-1 bg-[#F4F1EC] p-1 rounded-xl border border-warm-border/60">
-                  <div className="h-7 w-36 rounded-lg bg-[#E5E1D8]" />
-                  <div className="h-7 w-32 rounded-lg bg-[#E5E1D8] ml-1" />
+                <div className="flex items-center gap-1 bg-[#F1F4FA] p-1 rounded-xl border border-warm-border/60">
+                  <div className="h-7 w-36 rounded-lg bg-[#DCE3F0]" />
+                  <div className="h-7 w-32 rounded-lg bg-[#DCE3F0] ml-1" />
                 </div>
-                <div className="h-5 w-32 rounded bg-[#E5E1D8]" />
+                <div className="h-5 w-32 rounded bg-[#DCE3F0]" />
               </div>
 
               {/* Processing banner */}
-              <div className="flex items-center gap-3 rounded-xl border border-[#FFD4C5] bg-[#FFF2EE] px-4 py-3">
-                <div className="h-9 w-9 rounded-xl bg-[#FFD4C5] shrink-0" />
+              <div className="flex items-center gap-3 rounded-xl border border-[#C9DCF7] bg-[#EAF2FE] px-4 py-3">
+                <div className="h-9 w-9 rounded-xl bg-[#C9DCF7] shrink-0" />
                 <div className="flex flex-col gap-1.5 flex-1">
-                  <div className="h-3.5 w-48 rounded bg-[#FFD4C5]" />
-                  <div className="h-3 w-64 rounded bg-[#FFD4C5]/60" />
+                  <div className="h-3.5 w-48 rounded bg-[#C9DCF7]" />
+                  <div className="h-3 w-64 rounded bg-[#C9DCF7]/60" />
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="h-2 w-2 rounded-full bg-[#FF5A1F] animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="h-2 w-2 rounded-full bg-[#FF5A1F] animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="h-2 w-2 rounded-full bg-[#FF5A1F] animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="h-2 w-2 rounded-full bg-[#0E6BD8] animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <div className="h-2 w-2 rounded-full bg-[#0E6BD8] animate-bounce" style={{ animationDelay: '150ms' }} />
+                  <div className="h-2 w-2 rounded-full bg-[#0E6BD8] animate-bounce" style={{ animationDelay: '300ms' }} />
                 </div>
               </div>
 
               {/* KPI cards skeleton */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[...Array(4)].map((_, i) => (
-                  <div key={i} className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3 flex flex-col gap-2">
-                    <div className="h-2.5 w-16 rounded bg-[#E5E1D8]" />
-                    <div className="h-6 w-20 rounded bg-[#E5E1D8]" />
-                    <div className="h-2.5 w-24 rounded bg-[#E5E1D8]/60" />
+                  <div key={i} className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3 flex flex-col gap-2">
+                    <div className="h-2.5 w-16 rounded bg-[#DCE3F0]" />
+                    <div className="h-6 w-20 rounded bg-[#DCE3F0]" />
+                    <div className="h-2.5 w-24 rounded bg-[#DCE3F0]/60" />
                   </div>
                 ))}
               </div>
 
               {/* Factor decomposition table skeleton */}
               <div className="border border-warm-border rounded-xl overflow-hidden bg-white shadow-2xs">
-                <div className="px-4 py-3 bg-[#FAF9F7] border-b border-warm-border flex items-center gap-2">
-                  <div className="h-4 w-4 rounded bg-[#E5E1D8]" />
-                  <div className="h-3.5 w-48 rounded bg-[#E5E1D8]" />
+                <div className="px-4 py-3 bg-[#F8FAFD] border-b border-warm-border flex items-center gap-2">
+                  <div className="h-4 w-4 rounded bg-[#DCE3F0]" />
+                  <div className="h-3.5 w-48 rounded bg-[#DCE3F0]" />
                 </div>
                 <div className="divide-y divide-warm-border/30">
                   {[...Array(7)].map((_, i) => (
                     <div key={i} className="flex items-center gap-4 px-4 py-3">
-                      <div className="h-3 rounded bg-[#E5E1D8]" style={{ width: `${60 + (i % 3) * 20}px` }} />
-                      <div className="h-3 rounded bg-[#E5E1D8] flex-1" style={{ maxWidth: `${120 + (i % 4) * 30}px` }} />
-                      <div className="h-3 w-14 rounded bg-[#E5E1D8] ml-auto" />
-                      <div className="h-3 w-14 rounded bg-[#E5E1D8]" />
-                      <div className="h-3 w-10 rounded bg-[#EBF4E8]" />
-                      <div className="h-3 w-12 rounded bg-[#FFD4C5]" />
+                      <div className="h-3 rounded bg-[#DCE3F0]" style={{ width: `${60 + (i % 3) * 20}px` }} />
+                      <div className="h-3 rounded bg-[#DCE3F0] flex-1" style={{ maxWidth: `${120 + (i % 4) * 30}px` }} />
+                      <div className="h-3 w-14 rounded bg-[#DCE3F0] ml-auto" />
+                      <div className="h-3 w-14 rounded bg-[#DCE3F0]" />
+                      <div className="h-3 w-10 rounded bg-[#E9F7F0]" />
+                      <div className="h-3 w-12 rounded bg-[#C9DCF7]" />
                     </div>
                   ))}
                 </div>
               </div>
 
-              <p className="text-center text-[11px] text-warm-muted font-mono">
+              <p className="text-center text-[11px] text-warm-muted tabular-nums">
                 Building World Model — analysing benchmarks and optimising factors…
               </p>
             </div>
           ) : (
           <div className="flex flex-col gap-4">
-          {/* Sub-view switcher: Factor Matrix vs Causal Tree */}
+          {/* Sub-view switcher: drivers matrix vs draggable tree */}
           <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-            <div className="flex items-center gap-1 bg-[#F4F1EC] p-1 rounded-xl border border-warm-border/60">
-              <button
-                onClick={() => setWorldModelSubView('matrix')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                  worldModelSubView === 'matrix'
-                    ? 'bg-white text-[#FF5A1F] shadow-xs font-bold border border-warm-border/50'
-                    : 'text-warm-muted hover:text-warm-text'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span>Factor &amp; Driver Matrix</span>
+            <div className="v-seg" role="group" aria-label="World model view">
+              <button aria-pressed={worldModelSubView === 'matrix'} onClick={() => setWorldModelSubView('matrix')} data-testid="wm-matrix">
+                <LayoutGrid />Drivers
               </button>
-              <button
-                onClick={() => setWorldModelSubView('tree')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                  worldModelSubView === 'tree'
-                    ? 'bg-[#FF5A1F] text-white shadow-xs font-bold'
-                    : 'text-warm-muted hover:text-warm-text'
-                }`}
-              >
-                <Network className="h-3.5 w-3.5" />
-                <span>Causal Canvas Tree</span>
+              <button aria-pressed={worldModelSubView === 'tree'} onClick={() => setWorldModelSubView('tree')} data-testid="wm-tree">
+                <Network />Tree
               </button>
             </div>
-
             <button
               onClick={() => navigate(`/dashboard/world-model${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-              className="text-[11.5px] font-bold text-[#FF5A1F] hover:underline flex items-center gap-1 cursor-pointer"
+              className="v-btn ghost sm"
             >
-              <span>Full Page Tree Canvas</span>
-              <ArrowRight className="h-3 w-3" />
+              Open results<ArrowRight />
             </button>
           </div>
 
           {worldModelSubView === 'tree' ? (
-            <div className="flex-1 min-h-[440px] rounded-xl border border-warm-border overflow-hidden bg-white shadow-2xs relative">
-              <WorldModelCanvasTree tree={activeTree} />
+            <div className="flex-1 min-h-[460px] flex rounded-[10px] overflow-hidden">
+              <div className="flex-1 min-w-0">
+                <TreeCanvas
+                  tree={activeTree}
+                  layoutKey={`tree:${latestBatchModel?.scenario_id ?? `table-${activeBatchId}`}`}
+                  rows={treeRowsForCanvas}
+                  onOpen={setOpenTreeRow}
+                  selectedId={openTreeRow?.id}
+                  height="100%"
+                />
+              </div>
+              {openTreeRow && <RowInspector row={openTreeRow} onClose={() => setOpenTreeRow(null)} />}
             </div>
           ) : (
             <>
               {/* Live Runtime Scenario & Actual Data Change Ribbon */}
-              <div className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+              <div className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-9 w-9 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shrink-0">
-                    <Zap className="h-5 w-5 text-[#FF5A1F]" />
+                  <div className="h-9 w-9 rounded-xl bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center shrink-0">
+                    <Zap className="h-5 w-5 text-[#0E6BD8]" />
                   </div>
                   <div className="flex flex-col min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[12px] font-bold text-warm-text font-mono uppercase">
+                      <span className="text-[12px] font-semibold text-warm-text tabular-nums ">
                         {activeDeltaPct === 0 ? 'Baseline Model (Actual Data)' : `${activeDeltaPct > 0 ? '+' : ''}${activeDeltaPct}% What-If Shift`}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EBF4E8] text-[#2C6E25] border border-[#C8E4C0] font-mono whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E9F7F0] text-[#0F7F4B] border border-[#BFE6D3] tabular-nums whitespace-nowrap">
                         Runtime Active ✓
                       </span>
                     </div>
@@ -977,17 +910,17 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 text-[12px] font-mono shrink-0">
+                <div className="flex items-center gap-3 text-[12px] tabular-nums shrink-0">
                   <div className="flex flex-col items-end">
-                    <span className="text-[9.5px] text-warm-muted uppercase font-sans font-medium">Baseline Aggregate</span>
-                    <span className="font-bold text-warm-text font-mono">
+                    <span className="text-[11.5px] text-warm-muted  font-sans font-medium">Baseline Aggregate</span>
+                    <span className="font-bold text-warm-text tabular-nums">
                       ${portfolioTotals.base >= 1000 ? portfolioTotals.base.toLocaleString('en-US', { maximumFractionDigits: 1 }) : portfolioTotals.base.toFixed(1)}
                     </span>
                   </div>
                   <ArrowRight className="h-4 w-4 text-warm-muted" />
                   <div className="flex flex-col items-end">
-                    <span className="text-[9.5px] text-[#2C6E25] uppercase font-sans font-bold">What We Got (Runtime)</span>
-                    <span className="font-black text-[#2C6E25] font-mono">
+                    <span className="text-[11.5px] text-[#0F7F4B]  font-sans font-semibold">What We Got (Runtime)</span>
+                    <span className="font-bold text-[#0F7F4B] tabular-nums">
                       ${portfolioTotals.opt >= 1000 ? portfolioTotals.opt.toLocaleString('en-US', { maximumFractionDigits: 1 }) : portfolioTotals.opt.toFixed(1)} ({portfolioTotals.deltaPct >= 0 ? '+' : ''}{portfolioTotals.deltaPct.toFixed(1)}%)
                     </span>
                   </div>
@@ -996,43 +929,43 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
 
               {/* KPI Summary Banner */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
-                  <span className="text-[9.5px] font-mono font-bold text-warm-muted uppercase">Target EGR</span>
-                  <span className="text-[18px] font-black text-[#FF5A1F] font-mono leading-none">+{egrTarget || 12}.0%</span>
+                <div className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
+                  <span className="text-[11.5px] tabular-nums font-semibold text-warm-muted ">Target EGR</span>
+                  <span className="text-[18px] font-bold text-[#0E6BD8] tabular-nums leading-none">{fmtPct(Number(egrTarget || 12), 1)}</span>
                   <span className="text-[10px] text-warm-muted mt-0.5">Growth target objective</span>
                 </div>
-                <div className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
-                  <span className="text-[9.5px] font-mono font-bold text-warm-muted uppercase">Achieved EGR</span>
-                  <span className="text-[18px] font-black text-[#2C6E25] font-mono leading-none">+{achievedEgr}.0%</span>
-                  <span className="text-[10px] text-[#2C6E25] font-bold mt-0.5 flex items-center gap-1">
+                <div className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
+                  <span className="text-[11.5px] tabular-nums font-semibold text-warm-muted ">Achieved EGR</span>
+                  <span className={`text-[18px] font-bold tabular-nums leading-none ${modelConverged ? 'text-[#0F7F4B]' : 'text-warn'}`}>{fmtPct(Number(achievedEgr), 2)}</span>
+                  <span className="text-[10px] text-[#0F7F4B] font-bold mt-0.5 flex items-center gap-1">
                     <CheckCircle2 className="h-3 w-3" />
-                    Converged (Newton-Raphson)
+                    {modelConverged ? 'Goal reached' : 'Not fully reached'}
                   </span>
                 </div>
-                <div className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
-                  <span className="text-[9.5px] font-mono font-bold text-warm-muted uppercase">Growth Strategy</span>
-                  <span className="text-[15px] font-bold text-[#5B50A0] leading-tight">Balanced Allocation</span>
-                  <span className="text-[10px] text-warm-muted mt-0.5">Uniform multi-period dispersion</span>
+                <div className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
+                  <span className="text-[11.5px] tabular-nums font-semibold text-warm-muted ">Growth Strategy</span>
+                  <span className="text-[15px] font-bold text-[#172C8A] leading-tight">{STRATEGY_NAME[modelStrategy] ?? modelStrategy}</span>
+                  <span className="text-[10px] text-warm-muted mt-0.5">{STRATEGY_DESC[modelStrategy] ?? ''}</span>
                 </div>
-                <div className="bg-[#FAF9F7] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
-                  <span className="text-[9.5px] font-mono font-bold text-warm-muted uppercase">Macro Categories</span>
-                  <span className="text-[18px] font-black text-warm-text font-mono leading-none">{sections.length || factorRows.length}</span>
+                <div className="bg-[#F8FAFD] border border-warm-border rounded-xl p-3 flex flex-col gap-0.5">
+                  <span className="text-[11.5px] tabular-nums font-semibold text-warm-muted ">Macro Categories</span>
+                  <span className="text-[18px] font-bold text-warm-text tabular-nums leading-none">{sections.length || factorRows.length}</span>
                   <span className="text-[10px] text-warm-muted mt-0.5">Segmented drivers</span>
                 </div>
               </div>
 
               {/* Factor Decomposition Table */}
               <div className="border border-warm-border rounded-xl overflow-hidden bg-white shadow-2xs">
-                <div className="px-4 py-3 bg-[#FAF9F7] border-b border-warm-border flex items-center justify-between">
+                <div className="px-4 py-3 bg-[#F8FAFD] border-b border-warm-border flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <GitBranch className="h-4 w-4 text-[#FF5A1F]" />
+                    <GitBranch className="h-4 w-4 text-[#0E6BD8]" />
                     <span className="text-[12.5px] font-bold text-warm-text">Hierarchical Factor Decomposition Matrix</span>
                   </div>
                 </div>
 
                 <table className="w-full text-left border-collapse text-[12px] font-sans">
                   <thead>
-                    <tr className="border-b border-warm-border bg-white text-[10.5px] font-mono uppercase text-warm-muted">
+                    <tr className="border-b border-warm-border bg-white text-[11.5px] tabular-nums  text-warm-muted">
                       <th className="py-2.5 px-4 font-bold">Group / Domain</th>
                       <th className="py-2.5 px-4 font-bold">Driver / Indicator</th>
                       <th className="py-2.5 px-4 text-right font-bold">Baseline Value</th>
@@ -1044,28 +977,28 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                   </thead>
                   <tbody className="divide-y divide-warm-border/30">
                     {factorRows.map((f, i) => (
-                      <tr key={i} className="hover:bg-[#FFF2EE]/20 transition-colors">
+                      <tr key={i} className="hover:bg-[#EAF2FE]/20 transition-colors">
                         <td className="py-2.5 px-4 font-semibold text-warm-muted text-[11px]">{f.group}</td>
                         <td className="py-2.5 px-4 font-bold text-warm-text">{f.name}</td>
-                        <td className="py-2.5 px-4 text-right font-mono text-warm-muted">{f.baseline}</td>
-                        <td className="py-2.5 px-4 text-right font-mono font-bold text-warm-text">{f.optimized}</td>
-                        <td className="py-2.5 px-4 text-right font-mono font-bold text-[#2C6E25]">{f.delta}</td>
+                        <td className="py-2.5 px-4 text-right tabular-nums text-warm-muted">{f.baseline}</td>
+                        <td className="py-2.5 px-4 text-right tabular-nums font-bold text-warm-text">{f.optimized}</td>
+                        <td className="py-2.5 px-4 text-right tabular-nums font-bold text-[#0F7F4B]">{f.delta}</td>
                         <td className="py-2.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             <div className="w-16 h-1.5 rounded-full bg-warm-border/30 overflow-hidden">
                               <div
-                                className="h-full bg-[#FF5A1F] rounded-full"
+                                className="h-full bg-[#0E6BD8] rounded-full"
                                 style={{ width: `${Math.min(100, f.contributionNum * 2)}%` }}
                               />
                             </div>
-                            <span className="font-mono font-black text-[#FF5A1F] text-[12px]">{f.contribution}</span>
+                            <span className="tabular-nums font-bold text-[#0E6BD8] text-[12px]">{f.contribution}</span>
                           </div>
                         </td>
                         <td className="py-2.5 px-4 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase font-mono border ${
+                          <span className={`px-2 py-0.5 rounded-full text-[11.5px] font-semibold  tabular-nums border ${
                             f.role === 'driver'
-                              ? 'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]'
-                              : 'bg-[#FFF2EE] text-[#FF5A1F] border-[#FFD4C5]'
+                              ? 'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]'
+                              : 'bg-[#EAF2FE] text-[#0E6BD8] border-[#C9DCF7]'
                           }`}>
                             {f.role}
                           </span>
@@ -1073,25 +1006,25 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot className="bg-[#FAF9F7] border-t-2 border-warm-border font-mono text-[12px]">
+                  <tfoot className="bg-[#F8FAFD] border-t-2 border-warm-border tabular-nums text-[12px]">
                     <tr>
-                      <td colSpan={2} className="py-2.5 px-4 font-bold text-warm-text uppercase font-mono text-[11px]">
+                      <td colSpan={2} className="py-2.5 px-4 font-semibold text-warm-text  tabular-nums text-[11px]">
                         Portfolio Total / Aggregation
                       </td>
                       <td className="py-2.5 px-4 text-right font-bold text-warm-muted">
                         ${portfolioTotals.base >= 1000 ? portfolioTotals.base.toLocaleString('en-US', { maximumFractionDigits: 1 }) : portfolioTotals.base.toFixed(1)}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-black text-warm-text">
+                      <td className="py-2.5 px-4 text-right font-bold text-warm-text">
                         ${portfolioTotals.opt >= 1000 ? portfolioTotals.opt.toLocaleString('en-US', { maximumFractionDigits: 1 }) : portfolioTotals.opt.toFixed(1)}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-black text-[#2C6E25]">
+                      <td className="py-2.5 px-4 text-right font-bold text-[#0F7F4B]">
                         {portfolioTotals.deltaPct >= 0 ? '+' : ''}{portfolioTotals.deltaPct.toFixed(1)}%
                       </td>
-                      <td className="py-2.5 px-4 text-right font-black text-[#FF5A1F]">
+                      <td className="py-2.5 px-4 text-right font-bold text-[#0E6BD8]">
                         100.0%
                       </td>
                       <td className="py-2.5 px-4 text-center">
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase font-mono bg-[#EBF4E8] text-[#2C6E25] border border-[#C8E4C0]">
+                        <span className="px-2 py-0.5 rounded-full text-[11.5px] font-semibold  tabular-nums bg-[#E9F7F0] text-[#0F7F4B] border border-[#BFE6D3]">
                           Total
                         </span>
                       </td>
@@ -1120,14 +1053,14 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
         /* ── Structured Spreadsheet View (Fallback Visual Table Model) ── */
         <div className="flex-1 min-h-0 overflow-auto custom-scrollbar w-full relative">
           {/* Legend Ribbon */}
-          <div className="sticky left-0 z-20 flex items-center justify-between gap-3 px-4 py-1.5 bg-white border-b border-[#EDEAE4] text-[10.5px] font-mono select-none">
+          <div className="sticky left-0 z-20 flex items-center justify-between gap-3 px-4 py-1.5 bg-white border-b border-[#E9EEF6] text-[10.5px] tabular-nums select-none">
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-warm-muted/70">
-                <span className="w-2 h-2 rounded-xs bg-[#E5E1D8] inline-block" />
+                <span className="w-2 h-2 rounded-xs bg-[#DCE3F0] inline-block" />
                 <span>Historical Actuals</span>
               </span>
-              <span className="flex items-center gap-1.5 text-[#B83A0A] font-semibold bg-[#FFF4F1] px-2 py-0.5 rounded border border-[#FFD4C5]/60">
-                <Sparkles className="h-2.5 w-2.5 text-[#FF5A1F]" />
+              <span className="flex items-center gap-1.5 text-[#0B5FBF] font-semibold bg-[#EEF4FD] px-2 py-0.5 rounded border border-[#C9DCF7]/60">
+                <Sparkles className="h-2.5 w-2.5 text-[#0E6BD8]" />
                 <span>Projected</span>
               </span>
             </div>
@@ -1140,20 +1073,20 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
             {/* Table Header — 2 rows: group labels + year labels */}
             <thead className="sticky top-0 z-20">
               {/* Row 1: Group banners */}
-              <tr style={{ background: '#FAFAF8' }}>
+              <tr style={{ background: '#F8FAFD' }}>
                 <th
                   rowSpan={2}
-                  className="sticky left-0 z-30 py-3 px-4 w-[260px] min-w-[220px] max-w-[300px] text-left align-bottom border-b-2 border-[#3D3730]/20 border-r border-[#EDEAE4]"
-                  style={{ background: '#FAFAF8', boxShadow: '2px 0 4px -1px rgba(0,0,0,0.06)' }}
+                  className="sticky left-0 z-30 py-3 px-4 w-[260px] min-w-[220px] max-w-[300px] text-left align-bottom border-b-2 border-[#0D1640]/20 border-r border-[#E9EEF6]"
+                  style={{ background: '#F8FAFD', boxShadow: '2px 0 4px -1px rgba(0,0,0,0.06)' }}
                 >
-                  <span className="text-[11.5px] font-bold text-[#3D3730]">Metric</span>
+                  <span className="text-[11.5px] font-bold text-[#0D1640]">Metric</span>
                 </th>
                 {/* Historical Group Banner */}
                 {(visualTable?.years?.historical || []).length > 0 && (
                   <th
                     colSpan={(visualTable?.years?.historical || []).length}
-                    className="py-2 px-3 text-center text-[10px] font-bold text-[#6B6560] uppercase tracking-widest font-mono border-b border-[#EDEAE4]"
-                    style={{ background: '#FAFAF8' }}
+                    className="py-2 px-3 text-center text-[11.5px] font-semibold text-[#4A5677]   tabular-nums border-b border-[#E9EEF6]"
+                    style={{ background: '#F8FAFD' }}
                   >
                     Historical
                   </th>
@@ -1162,11 +1095,11 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                 {(visualTable?.years?.projected || []).length > 0 && (
                   <th
                     colSpan={(visualTable?.years?.projected || []).length}
-                    className="py-2 px-3 text-center text-[10px] font-bold text-[#B83A0A] uppercase tracking-widest font-mono border-b-2 border-[#FF5A1F] border-l border-dashed border-[#FF5A1F]/30"
-                    style={{ background: '#FFF4EE' }}
+                    className="py-2 px-3 text-center text-[11.5px] font-semibold text-[#0B5FBF]   tabular-nums border-b-2 border-[#0E6BD8] border-l border-dashed border-[#0E6BD8]/30"
+                    style={{ background: '#EEF4FD' }}
                   >
                     <div className="flex items-center justify-center gap-1">
-                      <Sparkles className="h-3 w-3 text-[#FF5A1F]" />
+                      <Sparkles className="h-3 w-3 text-[#0E6BD8]" />
                       <span>
                         {activeDeltaPct !== 0
                           ? `Projected · ${activeDeltaPct > 0 ? '+' : ''}${activeDeltaPct}% Scenario`
@@ -1186,12 +1119,12 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                   return (
                     <th
                       key={yr}
-                      className={`py-2 px-3 text-right text-[11px] font-bold font-mono min-w-[90px] border-b-2 ${
+                      className={`py-2 px-3 text-right text-[11px] font-bold tabular-nums min-w-[90px] border-b-2 ${
                         isProj
-                          ? `text-[#B83A0A] border-[#FF5A1F] ${isFirstProj ? 'border-l border-dashed border-[#FF5A1F]/30' : ''}`
-                          : 'text-[#3D3730] border-[#3D3730]/20'
+                          ? `text-[#0B5FBF] border-[#0E6BD8] ${isFirstProj ? 'border-l border-dashed border-[#0E6BD8]/30' : ''}`
+                          : 'text-[#0D1640] border-[#0D1640]/20'
                       }`}
-                      style={{ background: isProj ? '#FFF4EE' : '#FAFAF8' }}
+                      style={{ background: isProj ? '#EEF4FD' : '#F8FAFD' }}
                     >
                       {yr}
                     </th>
@@ -1211,12 +1144,12 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                     <tr>
                       <td
                         colSpan={allYears.length + 1}
-                        className={`py-0 ${sIdx > 0 ? 'border-t-[1.5px] border-[#E5E1D8]' : ''}`}
+                        className={`py-0 ${sIdx > 0 ? 'border-t-[1.5px] border-[#DCE3F0]' : ''}`}
                       >
-                        <div className="sticky left-0 flex items-center gap-2 px-4 py-1.5 bg-[#F2EFE8]">
-                          <span className="h-3 w-[2.5px] rounded-full bg-[#FF5A1F]/70 shrink-0" />
-                          <span className="text-[10px] font-bold text-[#6B6560] tracking-widest uppercase font-mono">{sectionName}</span>
-                          <span className="ml-auto text-[9.5px] text-warm-muted/40 font-mono">{sectionRows.length}</span>
+                        <div className="sticky left-0 flex items-center gap-2 px-4 py-1.5 bg-[#F1F4FA]">
+                          <span className="h-3 w-[2.5px] rounded-full bg-[#0E6BD8]/70 shrink-0" />
+                          <span className="text-[11.5px] font-semibold text-[#4A5677]   tabular-nums">{sectionName}</span>
+                          <span className="ml-auto text-[9.5px] text-warm-muted/40 tabular-nums">{sectionRows.length}</span>
                         </div>
                       </td>
                     </tr>
@@ -1231,10 +1164,10 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                           {/* Fixed First Column: Row Name */}
                           <td
                             title={row.name}
-                            className={`sticky left-0 z-10 py-[7px] px-4 text-[12px] font-medium leading-snug border-r border-[#EDEAE4] border-b border-[#F2EFE8] truncate max-w-[300px] text-[#3D3730] group-hover:text-[#B83A0A] ${
+                            className={`sticky left-0 z-10 py-[7px] px-4 text-[12px] font-medium leading-snug border-r border-[#E9EEF6] border-b border-[#F1F4FA] truncate max-w-[300px] text-[#0D1640] group-hover:text-[#0B5FBF] ${
                               isEven
-                                ? 'bg-white group-hover:bg-[#FFF5F0]'
-                                : 'bg-[#FAFAF8] group-hover:bg-[#FFF5F0]'
+                                ? 'bg-white group-hover:bg-[#F4F8FE]'
+                                : 'bg-[#F8FAFD] group-hover:bg-[#F4F8FE]'
                             }`}
                             style={{ boxShadow: '2px 0 4px -1px rgba(0,0,0,0.05)' }}
                           >
@@ -1257,17 +1190,17 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                                   setEditValue(String(cellVal ?? ''));
                                 }}
                                 title={`${yr}: ${formatNumber(cellVal, !!row.isCurrency, isFirstRow)}${isProjected && activeDeltaPct !== 0 ? ` (${activeDeltaPct > 0 ? '+' : ''}${activeDeltaPct}% scenario)` : ''}`}
-                                className={`py-[7px] px-3 text-right font-mono text-[12px] tabular-nums tracking-tight cursor-pointer border-b border-[#F2EFE8] ${
+                                className={`py-[7px] px-3 text-right tabular-nums text-[12px] tabular-nums tracking-tight cursor-pointer border-b border-[#F1F4FA] ${
                                   isProjected
-                                    ? `text-[#9A3412] font-semibold ${isFirstProj ? 'border-l border-dashed border-[#FF5A1F]/30' : ''} ${
+                                    ? `text-[#0B4FA0] font-semibold ${isFirstProj ? 'border-l border-dashed border-[#0E6BD8]/30' : ''} ${
                                         isEven
-                                          ? 'bg-[#FFF8F5] group-hover:bg-[#FFE8DC]'
-                                          : 'bg-[#FFF4F0] group-hover:bg-[#FFE8DC]'
+                                          ? 'bg-[#F8FAFD] group-hover:bg-[#D6E6FB]'
+                                          : 'bg-[#EEF4FD] group-hover:bg-[#D6E6FB]'
                                       }`
-                                    : `text-[#3D3730] ${
+                                    : `text-[#0D1640] ${
                                         isEven
-                                          ? 'bg-white group-hover:bg-[#FFF5F0]'
-                                          : 'bg-[#FAFAF8] group-hover:bg-[#FFF5F0]'
+                                          ? 'bg-white group-hover:bg-[#F4F8FE]'
+                                          : 'bg-[#F8FAFD] group-hover:bg-[#F4F8FE]'
                                       }`
                                 } ${isEditing ? '!bg-white !p-0' : ''}`}
                               >
@@ -1282,16 +1215,16 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                                       if (e.key === 'Enter') handleCellEditSubmit(row.id, yr);
                                       if (e.key === 'Escape') setEditingCell(null);
                                     }}
-                                    className="w-full h-full text-right font-mono text-[12px] bg-white border-2 border-[#FF5A1F] rounded px-2 py-1.5 outline-none"
+                                    className="w-full h-full text-right tabular-nums text-[12px] bg-white border-2 border-[#0E6BD8] rounded px-2 py-1.5 outline-none"
                                   />
                                 ) : (
                                   <div className="flex items-center justify-end gap-1">
                                     <span>{formatNumber(cellVal, !!row.isCurrency, isFirstRow)}</span>
                                     {isProjected && activeDeltaPct !== 0 && (
-                                      <span className={`text-[8.5px] font-bold font-mono px-1 py-px rounded select-none ${
+                                      <span className={`text-[8.5px] font-bold tabular-nums px-1 py-px rounded select-none ${
                                         activeDeltaPct > 0
-                                          ? 'text-[#2C6E25] bg-[#E8F5E3]'
-                                          : 'text-[#B83A0A] bg-[#FFF2EE]'
+                                          ? 'text-[#0F7F4B] bg-[#E8F5E3]'
+                                          : 'text-[#0B5FBF] bg-[#EAF2FE]'
                                       }`}>
                                         {activeDeltaPct > 0 ? '+' : ''}{activeDeltaPct}%
                                       </span>
@@ -1312,14 +1245,14 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
             {/* Totals Footer */}
             {Object.keys(columnTotals).length > 0 && (
               <tfoot className="sticky bottom-0 z-20">
-                <tr className="border-t-2 border-[#C8C0B4]">
+                <tr className="border-t-2 border-[#B9C4D8]">
                   <td
-                    className="sticky left-0 z-30 py-2.5 px-4 text-[11px] font-black text-[#2A2520] uppercase font-mono border-r border-[#D4CFC6]"
-                    style={{ background: '#EAE7E0', boxShadow: '2px 0 4px -1px rgba(0,0,0,0.07)' }}
+                    className="sticky left-0 z-30 py-2.5 px-4 text-[11px] font-semibold text-[#0D1640]  tabular-nums border-r border-[#D4CFC6]"
+                    style={{ background: '#DCE3F0', boxShadow: '2px 0 4px -1px rgba(0,0,0,0.07)' }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span>Total</span>
-                      <span className="text-[9px] text-[#6B6560] font-normal font-sans normal-case bg-white/60 px-1.5 py-0.5 rounded border border-white/80">Σ sum</span>
+                      <span className="text-[9px] text-[#4A5677] font-normal font-sans normal-case bg-white/60 px-1.5 py-0.5 rounded border border-white/80">Σ sum</span>
                     </div>
                   </td>
                   {allYears.map(yr => {
@@ -1329,12 +1262,12 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
                     return (
                       <td
                         key={yr}
-                        className={`py-2.5 px-3 text-right font-black tabular-nums text-[12px] ${
+                        className={`py-2.5 px-3 text-right font-bold tabular-nums text-[12px] ${
                           isProj
-                            ? `text-[#9A3412] ${isFirstProj ? 'border-l border-dashed border-[#FF5A1F]/40' : ''}`
-                            : 'text-[#2A2520]'
+                            ? `text-[#0B4FA0] ${isFirstProj ? 'border-l border-dashed border-[#0E6BD8]/40' : ''}`
+                            : 'text-[#0D1640]'
                         }`}
-                        style={{ background: isProj ? '#F0DDD4' : '#EAE7E0' }}
+                        style={{ background: isProj ? '#C9DCF7' : '#DCE3F0' }}
                       >
                         {hasCurrencyRow ? '$' : ''}{formatNumber(columnTotals[yr], false, false)}
                       </td>
@@ -1349,13 +1282,13 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
 
       {/* ── Bottom Status Bar (the design table has its own) ── */}
       {!showDesign && (
-      <div className="shrink-0 px-4 py-2 border-t border-[#EDEAE4] flex items-center justify-between gap-3 text-[10.5px] text-[#A09890] font-mono select-none" style={{ background: '#F7F5F0' }}>
+      <div className="shrink-0 px-4 py-2 border-t border-[#E9EEF6] flex items-center justify-between gap-3 text-[10.5px] text-[#A09890] tabular-nums select-none" style={{ background: '#F4F7FC' }}>
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-green-500 inline-block" />
             Live projection model
           </span>
-          <span className="hidden sm:inline text-[#C8C0B4]">·</span>
+          <span className="hidden sm:inline text-[#B9C4D8]">·</span>
           <span className="hidden sm:inline">Double-click any cell to edit</span>
         </div>
         <span>{activeTableRows.length} rows · {allYears.length} periods</span>

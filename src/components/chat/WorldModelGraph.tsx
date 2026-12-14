@@ -163,7 +163,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
 
   // Quarter → first segment
   if (positions['qtr'] && positions['seg-0']) {
-    edges.push({ id: 'qtr-seg0', from: 'qtr', to: 'seg-0', color: '#6E69BE', weight: 2.0, dashed: false });
+    edges.push({ id: 'qtr-seg0', from: 'qtr', to: 'seg-0', color: '#1076E1', weight: 2.0, dashed: false });
   }
 
   // Segments → EGR (color + weight by impact)
@@ -258,7 +258,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
             return (
               <div
                 key={card.id}
-                className={`absolute bg-white border rounded-2xl shadow-sm overflow-hidden flex flex-col z-20 select-none ${borderCls}`}
+                className={`absolute bg-white border rounded-[12px] shadow-sm overflow-hidden flex flex-col z-20 select-none ${borderCls}`}
                 style={{
                   left: pos.x,
                   top:  pos.y,
@@ -279,7 +279,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
                     )}
                   </div>
                   {/* Type badge */}
-                  <span className={`w-fit text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase ${
+                  <span className={`w-fit text-[11.5px] font-semibold px-1.5 py-0.5 rounded-full  ${
                     isEgr        ? 'bg-lavender/30 text-brand-indigo' :
                     isStrategy   ? 'text-white'                        :
                     card.type === 'numeric'     ? 'bg-lavender/30 text-brand-indigo' :
@@ -297,7 +297,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
                 {/* Card body */}
                 <div className="px-3 pb-2 flex flex-col gap-0.5 border-b border-warm-border/30 flex-1">
                   {card.lines.map((line, li) => (
-                    <span key={li} className={`text-[10.5px] font-mono leading-snug truncate ${
+                    <span key={li} className={`text-[10.5px] tabular-nums leading-snug truncate ${
                       isEgr && li === 1
                         ? isConverged ? 'text-sage font-bold' : 'text-amber-600 font-bold'
                         : 'text-warm-muted'
@@ -317,14 +317,14 @@ export default function WorldModelGraph({ worldModel }: Props) {
                   {isEgr ? (
                     <>
                       <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isConverged ? 'bg-sage animate-pulse' : 'bg-amber-400'}`} />
-                      <span className={`text-[10px] font-mono ${isConverged ? 'text-sage' : 'text-amber-600'}`}>
+                      <span className={`text-[10px] tabular-nums ${isConverged ? 'text-sage' : 'text-amber-600'}`}>
                         {isConverged ? `Converged · ${opt.iterations} iters` : `Not converged · ${opt.iterations} iters`}
                       </span>
                     </>
                   ) : isStrategy ? (
                     <>
                       <span className="h-1.5 w-1.5 rounded-full shrink-0 animate-pulse" style={{ backgroundColor: sc.color }} />
-                      <span className="text-[10px] font-mono font-semibold" style={{ color: sc.color }}>
+                      <span className="text-[10px] tabular-nums font-semibold" style={{ color: sc.color }}>
                         S{wm.scenario_number} · Active
                       </span>
                     </>
@@ -334,14 +334,14 @@ export default function WorldModelGraph({ worldModel }: Props) {
                         className="h-1.5 w-1.5 rounded-full shrink-0"
                         style={{ backgroundColor: sc.color, opacity: 0.4 + impact * 0.6 }}
                       />
-                      <span className="text-[10px] font-mono" style={{ color: sc.color, opacity: 0.6 + impact * 0.4 }}>
+                      <span className="text-[10px] tabular-nums" style={{ color: sc.color, opacity: 0.6 + impact * 0.4 }}>
                         {impactLabel(impact)} impact · Vectorised ✓
                       </span>
                     </>
                   ) : (
                     <>
                       <span className="h-1.5 w-1.5 rounded-full bg-sage animate-pulse shrink-0" />
-                      <span className="text-[10px] font-mono text-warm-muted">Vectorised ✓</span>
+                      <span className="text-[10px] tabular-nums text-warm-muted">Vectorised ✓</span>
                     </>
                   )}
                 </div>
@@ -353,7 +353,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
 
       {/* ── HOW GROWTH WAS ACHIEVED ─────────────────────────────────── */}
       <div className="flex flex-col gap-3">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-warm-muted px-1">
+        <div className="text-[11px] font-semibold   text-warm-muted px-1">
           How This Growth Was Achieved
         </div>
 
@@ -380,7 +380,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
                 <p className="text-[12px] text-warm-text leading-relaxed">{ds.reasoning}</p>
                 {ds.data_insight && (
                   <div className="bg-warm-bg/60 border border-warm-border/40 rounded-lg px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-warm-muted mb-1">Data Insight</div>
+                    <div className="text-[11.5px] font-semibold   text-warm-muted mb-1">Data Insight</div>
                     <p className="text-[11px] text-warm-muted italic leading-relaxed">{ds.data_insight}</p>
                   </div>
                 )}
@@ -412,8 +412,8 @@ export default function WorldModelGraph({ worldModel }: Props) {
                 <p className="text-[12px] text-warm-text leading-relaxed">{de.reasoning || 'Parameters tuned for convergence stability.'}</p>
                 {de.vector_modification && (
                   <div className="bg-purple-50/60 border border-purple-100 rounded-lg px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-purple-400 mb-1">Vector Modification</div>
-                    <p className="text-[11px] text-purple-600 font-mono leading-relaxed">{de.vector_modification}</p>
+                    <div className="text-[11.5px] font-semibold   text-purple-400 mb-1">Vector Modification</div>
+                    <p className="text-[11px] text-purple-600 tabular-nums leading-relaxed">{de.vector_modification}</p>
                   </div>
                 )}
                 <div className="grid grid-cols-3 gap-2 mt-1">
@@ -423,7 +423,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
                     { label: 'Precision',     value: opt.convergence_error != null ? `±${(opt.convergence_error * 100).toFixed(4)}%` : '—' },
                   ].map(s => (
                     <div key={s.label} className="bg-white rounded-lg border border-warm-border/40 px-2.5 py-2 text-center">
-                      <div className="text-[9px] text-warm-muted uppercase tracking-wider">{s.label}</div>
+                      <div className="text-[11.5px] text-warm-muted  ">{s.label}</div>
                       <div className="text-[12px] font-bold text-warm-text mt-0.5">{s.value}</div>
                     </div>
                   ))}
@@ -438,7 +438,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
           <div className="bg-white border border-warm-border rounded-xl px-4 py-3 shadow-sm flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <div className="text-[11px] font-bold text-warm-text">Distribution Shift vs Previous Scenario</div>
-              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${
+              <span className={`px-2 py-0.5 rounded-full text-[11.5px] font-semibold  border ${
                 dist.is_meaningfully_different
                   ? 'text-sage border-sage/30 bg-sage/5'
                   : 'text-amber-600 border-amber-200 bg-amber-50'
@@ -484,7 +484,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
                   <thead>
                     <tr className="bg-warm-bg/50">
                       {['Rank', 'Scenario', 'Target', 'Achieved', 'Iters', ''].map(h => (
-                        <th key={h} className={`px-3 py-2 font-bold text-warm-muted uppercase tracking-wider text-[9px] ${h === 'Target' || h === 'Achieved' || h === 'Iters' ? 'text-right' : h === '' ? 'text-center' : 'text-left'}`}>{h}</th>
+                        <th key={h} className={`px-3 py-2 font-semibold text-warm-muted   text-[11.5px] ${h === 'Target' || h === 'Achieved' || h === 'Iters' ? 'text-right' : h === '' ? 'text-center' : 'text-left'}`}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -519,7 +519,7 @@ export default function WorldModelGraph({ worldModel }: Props) {
         {/* Reasoning summary */}
         {wm.reasoning_summary && (
           <div className="bg-brand-indigo/5 border border-brand-indigo/15 rounded-xl px-4 py-3">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-brand-indigo/60 mb-1">AI Reasoning</div>
+            <div className="text-[11.5px] font-semibold   text-brand-indigo/60 mb-1">AI Reasoning</div>
             <p className="text-[11.5px] text-warm-text leading-relaxed">{wm.reasoning_summary}</p>
           </div>
         )}

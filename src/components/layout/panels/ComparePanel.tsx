@@ -121,9 +121,9 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
       <div className="flex items-center justify-between">
         <button
           onClick={() => navigate('/dashboard/scenarios')}
-          className="flex items-center gap-1.5 bg-white hover:bg-[#FAF9F7] border border-warm-border px-3.5 py-1.5 rounded-xl shadow-2xs text-[12px] font-bold text-warm-text transition-all cursor-pointer"
+          className="flex items-center gap-1.5 bg-white hover:bg-[#F8FAFD] border border-warm-border px-3.5 py-1.5 rounded-xl shadow-2xs text-[12px] font-bold text-warm-text transition-all cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4 text-[#FF5A1F]" />
+          <ArrowLeft className="h-4 w-4 text-[#0E6BD8]" />
           <span>Back to Scenarios</span>
         </button>
         <div className="flex items-center gap-2 text-[11px] font-mono text-warm-muted">
@@ -137,36 +137,36 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Scenario A score */}
         <div className={`bg-white border rounded-2xl p-5 flex flex-col items-center gap-2 shadow-card transition-all ${
-          aWins > bWins ? 'border-[#FF5A1F] ring-2 ring-[#FF5A1F]/20' : 'border-warm-border'
+          aWins > bWins ? 'border-[#0E6BD8] ring-2 ring-[#0E6BD8]/20' : 'border-warm-border'
         }`}>
           <div className="flex items-center gap-2">
-            <div className="h-2.5 w-2.5 rounded-full bg-[#FF5A1F]" />
+            <div className="h-2.5 w-2.5 rounded-full bg-[#0E6BD8]" />
             <span className="text-[13px] font-bold text-warm-text truncate max-w-[160px]" title={scenarioA.label}>{scenarioA.label}</span>
           </div>
-          <span className="text-[40px] font-extrabold text-[#FF5A1F] leading-none font-mono">{aWins}</span>
+          <span className="text-[40px] font-extrabold text-[#0E6BD8] leading-none font-mono">{aWins}</span>
           <span className="text-[11px] text-warm-muted font-mono">metrics won</span>
         </div>
 
         {/* Verdict */}
-        <div className="bg-[#EBF4E8] border border-[#C8E4C0] rounded-2xl p-5 flex flex-col items-center justify-center gap-2 shadow-card">
-          <div className="h-10 w-10 rounded-xl bg-white border border-[#C8E4C0] flex items-center justify-center">
-            <Trophy className="h-5 w-5 text-[#2C6E25]" />
+        <div className="bg-[#E9F7F0] border border-[#BFE6D3] rounded-2xl p-5 flex flex-col items-center justify-center gap-2 shadow-card">
+          <div className="h-10 w-10 rounded-xl bg-white border border-[#BFE6D3] flex items-center justify-center">
+            <Trophy className="h-5 w-5 text-[#0F7F4B]" />
           </div>
-          <span className="text-[14px] font-bold text-[#2C6E25] truncate max-w-full" title={winnerLabel}>{winnerLabel} Wins</span>
-          <span className="text-[11px] text-[#2C6E25]/80 text-center leading-relaxed font-mono">
+          <span className="text-[14px] font-bold text-[#0F7F4B] truncate max-w-full" title={winnerLabel}>{winnerLabel} Wins</span>
+          <span className="text-[11px] text-[#0F7F4B]/80 text-center leading-relaxed font-mono">
             {Math.max(bWins, aWins)} of {ROWS.length} metrics
           </span>
         </div>
 
         {/* Scenario B score */}
         <div className={`bg-white border rounded-2xl p-5 flex flex-col items-center gap-2 shadow-card transition-all ${
-          bWins > aWins ? 'border-[#2C6E25] ring-2 ring-[#2C6E25]/20' : 'border-warm-border'
+          bWins > aWins ? 'border-[#0F7F4B] ring-2 ring-[#0F7F4B]/20' : 'border-warm-border'
         }`}>
           <div className="flex items-center gap-2">
-            <div className="h-2.5 w-2.5 rounded-full bg-[#2C6E25]" />
+            <div className="h-2.5 w-2.5 rounded-full bg-[#0F7F4B]" />
             <span className="text-[13px] font-bold text-warm-text truncate max-w-[160px]" title={scenarioB.label}>{scenarioB.label}</span>
           </div>
-          <span className="text-[40px] font-extrabold text-[#2C6E25] leading-none font-mono">{bWins}</span>
+          <span className="text-[40px] font-extrabold text-[#0F7F4B] leading-none font-mono">{bWins}</span>
           <span className="text-[11px] text-warm-muted font-mono">metrics won</span>
         </div>
       </div>
@@ -176,16 +176,16 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
         <div className="w-full overflow-x-auto no-scrollbar">
           <div className="min-w-[768px]">
             {/* Column headers */}
-            <div className="grid grid-cols-[1.6fr_1fr_1fr_0.8fr] bg-[#FAF9F7] border-b border-warm-border text-[11px] font-bold text-warm-muted uppercase tracking-wide font-sans">
+            <div className="grid grid-cols-[1.6fr_1fr_1fr_0.8fr] bg-[#F8FAFD] border-b border-warm-border text-[11px] font-bold text-warm-muted uppercase tracking-wide font-sans">
               <div className="px-5 py-3 flex justify-between items-center w-full">
                 <span>Metric</span>
-                <span className="text-[9.5px] text-[#FF5A1F] font-semibold normal-case tracking-normal">click row for provenance</span>
+                <span className="text-[9.5px] text-[#0E6BD8] font-semibold normal-case tracking-normal">click row for provenance</span>
               </div>
               <div className="px-4 py-3 flex items-center gap-2 truncate">
-                <div className="h-2 w-2 rounded-full bg-[#FF5A1F] shrink-0" /> {scenarioA.label}
+                <div className="h-2 w-2 rounded-full bg-[#0E6BD8] shrink-0" /> {scenarioA.label}
               </div>
               <div className="px-4 py-3 flex items-center gap-2 truncate">
-                <div className="h-2 w-2 rounded-full bg-[#2C6E25] shrink-0" /> {scenarioB.label}
+                <div className="h-2 w-2 rounded-full bg-[#0F7F4B] shrink-0" /> {scenarioB.label}
               </div>
               <div className="px-4 py-3">Δ Delta</div>
             </div>
@@ -195,22 +195,22 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
               return (
                 <div key={row.metric}
                   onClick={() => setSelectedProvenanceMetric(row.metric)}
-                  className={`grid grid-cols-[1.6fr_1fr_1fr_0.8fr] border-b border-warm-border/30 hover:bg-[#FAF9F7] transition-colors items-center cursor-pointer ${
-                    isSelected ? 'bg-[#FFF2EE]/50 font-medium border-l-3 border-[#FF5A1F]' : ''
+                  className={`grid grid-cols-[1.6fr_1fr_1fr_0.8fr] border-b border-warm-border/30 hover:bg-[#F8FAFD] transition-colors items-center cursor-pointer ${
+                    isSelected ? 'bg-[#EAF2FE]/50 font-medium border-l-3 border-[#0E6BD8]' : ''
                   }`}>
                   <div className="px-5 py-3.5 flex items-center gap-2.5">
                     {row.winner === 'tie'
                       ? <Minus className="h-4 w-4 text-warm-muted shrink-0" />
                       : row.winner === 'b'
-                        ? <Check className="h-4 w-4 text-[#2C6E25] shrink-0" />
-                        : <AlertTriangle className="h-4 w-4 text-[#FF5A1F] shrink-0" />
+                        ? <Check className="h-4 w-4 text-[#0F7F4B] shrink-0" />
+                        : <AlertTriangle className="h-4 w-4 text-[#0E6BD8] shrink-0" />
                     }
                     <span className="text-[13px] font-bold text-warm-text">{row.metric}</span>
                   </div>
-                  <div className={`px-4 py-3.5 font-mono text-[13px] tabular-nums ${row.winner === 'a' ? 'font-bold text-[#FF5A1F]' : 'text-warm-muted'}`}>
+                  <div className={`px-4 py-3.5 font-mono text-[13px] tabular-nums ${row.winner === 'a' ? 'font-bold text-[#0E6BD8]' : 'text-warm-muted'}`}>
                     {row.a}
                   </div>
-                  <div className={`px-4 py-3.5 font-mono text-[13px] tabular-nums ${row.winner === 'b' ? 'font-bold text-[#2C6E25]' : 'text-warm-muted'}`}>
+                  <div className={`px-4 py-3.5 font-mono text-[13px] tabular-nums ${row.winner === 'b' ? 'font-bold text-[#0F7F4B]' : 'text-warm-muted'}`}>
                     {row.b}
                   </div>
                   <div className="px-4 py-3.5 text-[12px] font-mono tabular-nums">
@@ -221,22 +221,22 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
             })}
 
             {/* Real sparkline trajectory row — from each scenario's actual sparkData */}
-            <div className="grid grid-cols-[1.6fr_1fr_1fr_0.8fr] items-center bg-[#FAF9F7]/40">
+            <div className="grid grid-cols-[1.6fr_1fr_1fr_0.8fr] items-center bg-[#F8FAFD]/40">
               <div className="px-5 py-3.5 flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-[#FF5A1F] shrink-0" />
+                <TrendingUp className="h-4 w-4 text-[#0E6BD8] shrink-0" />
                 <span className="text-[13px] font-bold text-warm-text">Trajectory</span>
               </div>
               <div className="px-4 py-2">
                 <div className="h-10 bg-white rounded-xl border border-warm-border p-1">
                   <svg className="w-full h-full" viewBox="0 0 100 28" preserveAspectRatio="none">
-                    <path d={sparklinePath(scenarioA.sparkData)} fill="none" stroke="#FF5A1F" strokeWidth="2.2" />
+                    <path d={sparklinePath(scenarioA.sparkData)} fill="none" stroke="#0E6BD8" strokeWidth="2.2" />
                   </svg>
                 </div>
               </div>
               <div className="px-4 py-2">
                 <div className="h-10 bg-white rounded-xl border border-warm-border p-1">
                   <svg className="w-full h-full" viewBox="0 0 100 28" preserveAspectRatio="none">
-                    <path d={sparklinePath(scenarioB.sparkData)} fill="none" stroke="#2C6E25" strokeWidth="2.2" />
+                    <path d={sparklinePath(scenarioB.sparkData)} fill="none" stroke="#0F7F4B" strokeWidth="2.2" />
                   </svg>
                 </div>
               </div>
@@ -249,19 +249,19 @@ export default function ComparePanel({ triggerToast }: ComparePanelProps) {
       {/* ── Footer actions ────────────────────────────────────── */}
       <div className="flex items-center justify-between bg-white border border-warm-border rounded-2xl px-6 py-4 shadow-card">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-[#2C6E25]" />
-          <span className="text-[12.5px] font-bold text-[#2C6E25] truncate max-w-[420px]">
+          <Sparkles className="h-4 w-4 text-[#0F7F4B]" />
+          <span className="text-[12.5px] font-bold text-[#0F7F4B] truncate max-w-[420px]">
             {winnerLabel} outperforms on {Math.max(bWins, aWins)}/{ROWS.length} metrics.
           </span>
         </div>
         <div className="flex items-center gap-2.5">
           <button onClick={exportCSV}
-            className="px-3.5 py-2 border border-warm-border bg-white hover:bg-[#FAF9F7] rounded-xl text-[12px] font-semibold text-warm-text transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs">
+            className="px-3.5 py-2 border border-warm-border bg-white hover:bg-[#F8FAFD] rounded-xl text-[12px] font-semibold text-warm-text transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs">
             <Download className="h-3.5 w-3.5 text-warm-muted" /> Export CSV
           </button>
           <button
             onClick={() => triggerToast(`${bWins >= aWins ? scenarioB.label : scenarioA.label} locked in.`)}
-            className="px-4 py-2 bg-[#2C6E25] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer">
+            className="px-4 py-2 bg-[#0F7F4B] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer">
             <Check className="h-4 w-4" /> Lock {bWins >= aWins ? scenarioB.label : scenarioA.label}
           </button>
         </div>

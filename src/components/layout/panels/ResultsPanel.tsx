@@ -8,13 +8,13 @@ function EGRGauge({ target, achieved }: { target: number; achieved: number }) {
   const pct     = Math.min((achieved / (target * 1.4)) * 100, 100);
   const dash    = `${pct}, 100`;
   const isOver  = achieved > target;
-  const color   = isOver ? '#8EA885' : '#FF5A1F';
+  const color   = isOver ? '#0F7F4B' : '#0E6BD8';
 
   return (
     <div className="flex flex-col items-center gap-3">
       <div className="relative h-36 w-36 flex items-center justify-center">
         <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 36 36">
-          <path stroke="#F0EDE9" strokeWidth="3.5" fill="none"
+          <path stroke="#E9EEF6" strokeWidth="3.5" fill="none"
             d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
           <path stroke={color} strokeDasharray={dash} strokeWidth="3.5" strokeLinecap="round" fill="none"
             d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
@@ -298,7 +298,7 @@ export default function ResultsPanel() {
 
                     {/* Sparkline */}
                     <Spark
-                      color={isA ? '#6E69BE' : '#8EA885'}
+                      color={isA ? '#1076E1' : '#0F7F4B'}
                       path={isA
                         ? 'M 0 22 Q 15 19 30 15 T 60 9 T 90 4 T 100 0'
                         : 'M 0 22 Q 15 17 30 11 T 60 5 T 90 1 T 100 0'

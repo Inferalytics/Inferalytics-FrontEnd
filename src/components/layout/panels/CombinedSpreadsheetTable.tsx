@@ -82,28 +82,28 @@ export default function CombinedSpreadsheetTable({
     switch (cat) {
       case 'web':
         return (
-          <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#EBF3FF] text-[#2563EB] border border-[#BFDBFE]">
+          <span className="inline-flex items-center gap-1 text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-[#EBF3FF] text-[#2563EB] border border-[#BFDBFE]">
             <Globe className="h-2.5 w-2.5" />
             Web
           </span>
         );
       case 'file':
         return (
-          <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F4F1EC] text-[#6B6560] border border-[#E5E1D8]">
+          <span className="inline-flex items-center gap-1 text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-[#F1F4FA] text-[#4A5677] border border-[#DCE3F0]">
             <FileSpreadsheet className="h-2.5 w-2.5" />
             Period
           </span>
         );
       case 'scenario':
         return (
-          <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#FFF2EE] text-[#FF5A1F] border border-[#FFD4C5]">
+          <span className="inline-flex items-center gap-1 text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-[#EAF2FE] text-[#0E6BD8] border border-[#C9DCF7]">
             <Sparkles className="h-2.5 w-2.5" />
             Scenario
           </span>
         );
       case 'forecast':
         return (
-          <span className="inline-flex items-center gap-1 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F0EEF8] text-[#5B50A0] border border-[#D5D0EC]">
+          <span className="inline-flex items-center gap-1 text-[9px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-[#EEF1FB] text-[#172C8A] border border-[#C9D3E5]">
             Forecast
           </span>
         );
@@ -115,7 +115,7 @@ export default function CombinedSpreadsheetTable({
   return (
     <div className="flex-1 min-h-0 flex flex-col w-full bg-white">
       {/* ── Sub-toolbar / Legend ribbon ── */}
-      <div className="shrink-0 px-4 py-2 border-b border-[#EDEAE4] bg-[#FAF9F7] flex items-center justify-between gap-3 flex-wrap text-[11px]">
+      <div className="shrink-0 px-4 py-2 border-b border-[#E9EEF6] bg-[#F8FAFD] flex items-center justify-between gap-3 flex-wrap text-[11px]">
         {/* Left: Summary badges */}
         <div className="flex items-center gap-2 flex-wrap">
           {stats.webCount > 0 && (
@@ -125,18 +125,18 @@ export default function CombinedSpreadsheetTable({
             </span>
           )}
           {stats.fileCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F4F1EC] text-[#4A443E] font-medium border border-[#E5E1D8]">
-              <FileSpreadsheet className="h-3 w-3 text-[#FF5A1F]" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F1F4FA] text-[#4A5677] font-medium border border-[#DCE3F0]">
+              <FileSpreadsheet className="h-3 w-3 text-[#0E6BD8]" />
               <span className="font-semibold">{stats.fileCount}</span> File Rows ({stats.periodCount} Periods)
             </span>
           )}
           {stats.scenarioCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FFF2EE] text-[#C2410C] font-medium border border-[#FFD4C5]">
-              <Sparkles className="h-3 w-3 text-[#FF5A1F]" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EAF2FE] text-[#0B5FBF] font-medium border border-[#C9DCF7]">
+              <Sparkles className="h-3 w-3 text-[#0E6BD8]" />
               <span className="font-semibold">{stats.scenarioCount}</span> Active Scenario {stats.scenarioCount === 1 ? 'Column' : 'Columns'}
             </span>
           )}
-          <span className="text-[10px] text-warm-muted font-mono ml-1">
+          <span className="text-[10px] text-warm-muted tabular-nums ml-1">
             v{table.version || 1}
           </span>
         </div>
@@ -150,7 +150,7 @@ export default function CombinedSpreadsheetTable({
               placeholder="Filter items..."
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              className="h-7 pl-7 pr-2.5 text-[11px] rounded-md border border-[#E5E1D8] bg-white focus:outline-none focus:border-[#FF5A1F] text-warm-text placeholder:text-warm-muted/60 font-sans w-32 sm:w-44 transition-all"
+              className="h-7 pl-7 pr-2.5 text-[11px] rounded-md border border-[#DCE3F0] bg-white focus:outline-none focus:border-[#0E6BD8] text-warm-text placeholder:text-warm-muted/60 font-sans w-32 sm:w-44 transition-all"
             />
           </div>
           <span className="text-[10px] text-warm-muted/70 italic hidden lg:inline">
@@ -164,7 +164,7 @@ export default function CombinedSpreadsheetTable({
         <table className="w-full border-separate border-spacing-0 font-sans text-left">
           {/* ── Table Header (Sticky top) ── */}
           <thead className="sticky top-0 z-20 shadow-xs">
-            <tr style={{ background: '#FAFAF8' }}>
+            <tr style={{ background: '#F8FAFD' }}>
               {visibleColumns.map((col, idx) => {
                 const isItem = col.id === 'item';
                 const cat = categorizeColumn(col.id);
@@ -175,17 +175,17 @@ export default function CombinedSpreadsheetTable({
                     key={col.id}
                     className={`py-2.5 px-3.5 border-b-2 text-[11px] font-bold tracking-tight whitespace-nowrap ${
                       isItem
-                        ? 'sticky left-0 z-30 min-w-[240px] max-w-[320px] text-left border-r border-[#EDEAE4] border-b-[#3D3730]/20 text-[#3D3730]'
+                        ? 'sticky left-0 z-30 min-w-[240px] max-w-[320px] text-left border-r border-[#E9EEF6] border-b-[#0D1640]/20 text-[#0D1640]'
                         : cat === 'web'
                         ? `border-b-[#2563EB]/40 text-[#1E3A8A] ${isRightAlign ? 'text-right' : 'text-left'}`
                         : cat === 'scenario'
-                        ? `border-b-[#FF5A1F] text-[#9A3412] bg-[#FFF4EE] ${isRightAlign ? 'text-right' : 'text-left'}`
+                        ? `border-b-[#0E6BD8] text-[#0B4FA0] bg-[#EEF4FD] ${isRightAlign ? 'text-right' : 'text-left'}`
                         : cat === 'forecast'
-                        ? `border-b-[#5B50A0] text-[#4C1D95] bg-[#F7F5FC] ${isRightAlign ? 'text-right' : 'text-left'}`
-                        : `border-b-[#3D3730]/20 text-[#3D3730] ${isRightAlign ? 'text-right' : 'text-left'}`
+                        ? `border-b-[#172C8A] text-[#4C1D95] bg-[#F7F5FC] ${isRightAlign ? 'text-right' : 'text-left'}`
+                        : `border-b-[#0D1640]/20 text-[#0D1640] ${isRightAlign ? 'text-right' : 'text-left'}`
                     }`}
                     style={{
-                      background: isItem ? '#FAFAF8' : cat === 'scenario' ? '#FFF4EE' : cat === 'forecast' ? '#F7F5FC' : '#FAFAF8',
+                      background: isItem ? '#F8FAFD' : cat === 'scenario' ? '#EEF4FD' : cat === 'forecast' ? '#F7F5FC' : '#F8FAFD',
                       boxShadow: isItem ? '2px 0 4px -1px rgba(0,0,0,0.06)' : undefined,
                     }}
                   >
@@ -200,7 +200,7 @@ export default function CombinedSpreadsheetTable({
           </thead>
 
           {/* ── Table Body ── */}
-          <tbody className="text-[12px] divide-y divide-[#EDEAE4]/40">
+          <tbody className="text-[12px] divide-y divide-[#E9EEF6]/40">
             {displayedRows.map((row, rIdx) => {
               // ── 1. Separator row: Full-width sticky section header ──
               if (isSeparatorRow(row)) {
@@ -211,19 +211,19 @@ export default function CombinedSpreadsheetTable({
                   <tr key={row.id} className="section-header">
                     <td
                       colSpan={visibleColumns.length}
-                      className="sticky left-0 z-10 py-2.5 px-4 font-semibold text-[11.5px] tracking-wider uppercase font-mono border-t-2 border-[#CBD5E0] border-b border-[#CBD5E0]/60 select-none"
+                      className="sticky left-0 z-10 py-2.5 px-4 font-semibold text-[11.5px]   tabular-nums border-t-2 border-[#CBD5E0] border-b border-[#CBD5E0]/60 select-none"
                       style={{
-                        background: isWebSec ? '#F0F4FF' : isFileSec ? '#F4F1EC' : '#F0EEF8',
-                        color: isWebSec ? '#1E40AF' : isFileSec ? '#4A443E' : '#4338CA',
+                        background: isWebSec ? '#F0F4FF' : isFileSec ? '#F1F4FA' : '#EEF1FB',
+                        color: isWebSec ? '#1E40AF' : isFileSec ? '#4A5677' : '#4338CA',
                       }}
                     >
                       <div className="flex items-center gap-2">
                         {isWebSec ? (
                           <Globe className="h-3.5 w-3.5 text-[#2563EB]" />
                         ) : isFileSec ? (
-                          <FileSpreadsheet className="h-3.5 w-3.5 text-[#FF5A1F]" />
+                          <FileSpreadsheet className="h-3.5 w-3.5 text-[#0E6BD8]" />
                         ) : (
-                          <SlidersHorizontal className="h-3.5 w-3.5 text-[#5B50A0]" />
+                          <SlidersHorizontal className="h-3.5 w-3.5 text-[#172C8A]" />
                         )}
                         <span className="font-bold">{row.item}</span>
                       </div>
@@ -237,7 +237,7 @@ export default function CombinedSpreadsheetTable({
                 return (
                   <tr key={row.id} className="animate-pulse">
                     <td colSpan={visibleColumns.length} className="py-2 px-4">
-                      <div className="h-3.5 rounded bg-[#F0EDE8] w-48" />
+                      <div className="h-3.5 rounded bg-[#E9EEF6] w-48" />
                     </td>
                   </tr>
                 );
@@ -257,21 +257,21 @@ export default function CombinedSpreadsheetTable({
                   key={row.id}
                   className={`group transition-colors ${
                     isMeta
-                      ? 'bg-[#FAF8F5] hover:bg-[#F5F2EC]'
+                      ? 'bg-[#F4F7FC] hover:bg-[#F4F7FC]'
                       : isEven
-                      ? 'bg-white hover:bg-[#FFF9F6]'
-                      : 'bg-[#FAFAF8] hover:bg-[#FFF9F6]'
+                      ? 'bg-white hover:bg-[#F4F8FE]'
+                      : 'bg-[#F8FAFD] hover:bg-[#F4F8FE]'
                   }`}
                 >
                   {/* Frozen first column ("Item") */}
                   <td
                     title={row.item}
-                    className={`sticky left-0 z-10 py-2 px-4 text-[12px] leading-snug border-r border-[#EDEAE4] border-b border-[#F2EFE8] truncate max-w-[320px] ${
+                    className={`sticky left-0 z-10 py-2 px-4 text-[12px] leading-snug border-r border-[#E9EEF6] border-b border-[#F1F4FA] truncate max-w-[320px] ${
                       isMeta
-                        ? 'font-bold text-[#2A2520] bg-[#FAF8F5] group-hover:bg-[#F5F2EC]'
+                        ? 'font-bold text-[#0D1640] bg-[#F4F7FC] group-hover:bg-[#F4F7FC]'
                         : isEven
-                        ? 'font-medium text-[#3D3730] bg-white group-hover:bg-[#FFF9F6]'
-                        : 'font-medium text-[#3D3730] bg-[#FAFAF8] group-hover:bg-[#FFF9F6]'
+                        ? 'font-medium text-[#0D1640] bg-white group-hover:bg-[#F4F8FE]'
+                        : 'font-medium text-[#0D1640] bg-[#F8FAFD] group-hover:bg-[#F4F8FE]'
                     }`}
                     style={{
                       boxShadow: '2px 0 4px -1px rgba(0,0,0,0.05)',
@@ -291,7 +291,7 @@ export default function CombinedSpreadsheetTable({
                           className={`h-5 w-5 shrink-0 inline-flex items-center justify-center rounded-md border transition-all ${
                             isLocked
                               ? 'bg-[#FFEFD6] border-[#F5C77E] text-[#B45309] shadow-2xs'
-                              : 'bg-white border-[#E5E1D8] text-[#B5ADA3] hover:text-[#FF5A1F] hover:border-[#FFD4C5]'
+                              : 'bg-white border-[#DCE3F0] text-[#B5ADA3] hover:text-[#0E6BD8] hover:border-[#C9DCF7]'
                           } ${lockDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           {isLocked ? <Lock className="h-3 w-3" /> : <LockOpen className="h-3 w-3" />}
@@ -301,10 +301,10 @@ export default function CombinedSpreadsheetTable({
                         <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]/70 shrink-0" />
                       )}
                       {isFile && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F]/70 shrink-0" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8]/70 shrink-0" />
                       )}
                       {isMeta && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#5B50A0]/70 shrink-0" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#172C8A]/70 shrink-0" />
                       )}
                       <span className="truncate">{row.item}</span>
                     </div>
@@ -322,23 +322,23 @@ export default function CombinedSpreadsheetTable({
                         key={col.id}
                         onClick={() => handleCellCopy(rawVal, `${row.item} - ${col.name || col.id}`)}
                         title={`${col.name || col.id}: ${formatted.display}`}
-                        className={`py-2 px-3.5 text-[12px] tabular-nums border-b border-[#F2EFE8] whitespace-nowrap transition-colors cursor-pointer ${
+                        className={`py-2 px-3.5 text-[12px] tabular-nums border-b border-[#F1F4FA] whitespace-nowrap transition-colors cursor-pointer ${
                           isRightAlign ? 'text-right' : 'text-left'
                         } ${isLocked && cat !== 'scenario' && cat !== 'forecast' ? 'bg-[#FFFBF2]' : ''} ${
                           cat === 'scenario'
-                            ? 'font-semibold text-[#9A3412] bg-[#FFF8F5]/60 group-hover:bg-[#FFEADB]/80'
+                            ? 'font-semibold text-[#0B4FA0] bg-[#F8FAFD]/60 group-hover:bg-[#D6E6FB]/80'
                             : cat === 'forecast'
-                            ? 'font-semibold text-[#5B50A0] bg-[#FAF9FD]/60 group-hover:bg-[#EFEAF8]/80'
+                            ? 'font-semibold text-[#172C8A] bg-[#FAF9FD]/60 group-hover:bg-[#EFEAF8]/80'
                             : isWeb && (col.id === 'Value' || col.id === 'source_name')
                             ? 'text-[#1E3A8A] font-medium'
-                            : 'text-[#3D3730]'
-                        } ${formatted.isMuted ? 'text-warm-muted/40 font-mono' : 'font-mono'}`}
+                            : 'text-[#0D1640]'
+                        } ${formatted.isMuted ? 'text-warm-muted/40 tabular-nums' : 'tabular-nums'}`}
                       >
                         {formatted.isBoolean ? (
                           <div className="flex items-center justify-end">
                             <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                               formatted.boolVal
-                                ? 'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]'
+                                ? 'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]'
                                 : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]'
                             }`}>
                               {formatted.boolVal && <CheckCircle2 className="h-2.5 w-2.5" />}
@@ -367,13 +367,13 @@ export default function CombinedSpreadsheetTable({
       </div>
 
       {/* ── Table Footer Status Bar ── */}
-      <div className="shrink-0 px-4 py-2 border-t border-[#EDEAE4] bg-[#F7F5F0] flex items-center justify-between gap-3 text-[10.5px] text-[#8C847C] font-mono select-none">
+      <div className="shrink-0 px-4 py-2 border-t border-[#E9EEF6] bg-[#F4F7FC] flex items-center justify-between gap-3 text-[10.5px] text-[#6F7A97] tabular-nums select-none">
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-green-500 inline-block" />
             Live Workspace Table
           </span>
-          <span className="hidden sm:inline text-[#C8C0B4]">·</span>
+          <span className="hidden sm:inline text-[#B9C4D8]">·</span>
           <span className="hidden sm:inline">Click any cell to copy value</span>
         </div>
         <span>

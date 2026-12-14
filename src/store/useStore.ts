@@ -823,8 +823,15 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
       // 0. Dataset design (batch-aware; runs alongside the rest)
       void get().loadDatasetDesign();
 
+      // What this workspace already has on the server. The retrieve endpoints answer 404 when
+      // there is nothing yet, so only ask for results that exist (if the list fails, ask anyway).
+      const summary = await api.listScenarios().catch(() => null);
+      const sameBatch = !summary || summary.batch_id === get().activeBatchId;
+      const hasOptimisation = !summary || !sameBatch || summary.total_optimization > 0;
+      const hasForecast = !summary || !sameBatch || summary.total_forecast > 0;
+
       // 1. Sync EGR Target
-      try {
+      if (hasOptimisation) try {
         const egrRes = await api.getEgr().catch(() => null);
         if (egrRes?.data?.egr_value) {
           const pct = (egrRes.data.egr_value - 1) * 100;
@@ -1056,7 +1063,7 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
       }
 
       // 3. Sync Optimisation Results
-      try {
+      if (hasOptimisation) try {
         const nrRes = await api.retrieveOptimization().catch(() => null);
         if (nrRes?.data) {
           const nr = nrRes.data;
@@ -1100,7 +1107,7 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
       } catch {}
 
       // 5. Sync Forecast Results
-      try {
+      if (hasForecast) try {
         const fcRes = await api.getForecast();
         if (fcRes?.data) {
           const fc = fcRes.data;

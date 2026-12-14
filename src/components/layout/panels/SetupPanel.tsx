@@ -63,7 +63,7 @@ export default function SetupPanel() {
         optimisationResult: null,
         scenarios: []
       });
-      await api.uploadFile(file);
+      await api.uploadFile(file, useStore.getState().activeBatchId);
       if (syncBackendState) {
         await syncBackendState();
       }
@@ -91,11 +91,11 @@ export default function SetupPanel() {
         className="hidden"
       />
       {/* Setup Card */}
-      <div className="w-full bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden flex flex-col justify-between transition-all">
-        <div className="p-6 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/60">
+      <div className="w-full bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden flex flex-col justify-between transition-all">
+        <div className="p-6 border-b border-warm-border bg-gradient-to-r from-white to-[#F8FAFD]/60">
           <div className="flex items-start justify-between">
             <div className="flex flex-col animate-fade-in">
-              <span className="text-[10.5px] font-mono font-bold text-[#FF5A1F] uppercase tracking-wider bg-[#FFF2EE] border border-[#FFD4C5] px-2.5 py-0.5 rounded-full w-fit mb-1.5">
+              <span className="text-[11.5px] tabular-nums font-semibold text-[#0E6BD8]   bg-[#EAF2FE] border border-[#C9DCF7] px-2.5 py-0.5 rounded-full w-fit mb-1.5">
                 Configuration · Step 1
               </span>
               <h2 className="text-[20px] font-bold text-warm-text mb-0.5 tracking-tight">
@@ -103,12 +103,12 @@ export default function SetupPanel() {
               </h2>
             </div>
 
-            <div className="flex bg-[#FAF9F7] p-1 rounded-xl border border-warm-border text-[11px] font-semibold text-warm-muted">
+            <div className="flex bg-[#F8FAFD] p-1 rounded-xl border border-warm-border text-[11px] font-semibold text-warm-muted">
               <button
                 onClick={() => navigate('/dashboard/blueprint/general')}
                 className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                   (!subtab || subtab === 'general')
-                    ? 'bg-white text-[#FF5A1F] shadow-xs font-bold border border-warm-border/50'
+                    ? 'bg-white text-[#0E6BD8] shadow-xs font-bold border border-warm-border/50'
                     : 'hover:text-warm-text'
                 }`}
               >
@@ -118,7 +118,7 @@ export default function SetupPanel() {
                 onClick={() => navigate('/dashboard/blueprint/sources')}
                 className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                   subtab === 'sources'
-                    ? 'bg-white text-[#FF5A1F] shadow-xs font-bold border border-warm-border/50'
+                    ? 'bg-white text-[#0E6BD8] shadow-xs font-bold border border-warm-border/50'
                     : 'hover:text-warm-text'
                 }`}
               >
@@ -179,7 +179,7 @@ export default function SetupPanel() {
                       </span>
                     ))}
                   </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-lavender/30 border border-lavender/50 text-[11.5px] font-mono text-brand-indigo font-semibold shadow-sm shrink-0">
+                  <span className="px-2.5 py-1 rounded-lg bg-lavender/30 border border-lavender/50 text-[11.5px] tabular-nums text-brand-indigo font-semibold shadow-sm shrink-0">
                     {setup.timeRange}
                   </span>
                 </div>
@@ -200,7 +200,7 @@ export default function SetupPanel() {
                         onClick={() => toggleSegment(seg)}
                         className={`px-3.5 py-1.5 border rounded-full text-[11.5px] font-medium transition-all duration-200 cursor-pointer ${
                           isSel
-                            ? 'bg-brand-indigo border-brand-indigo text-white shadow-[0_2px_8px_0_rgba(255,90,31,0.2)] font-semibold scale-102'
+                            ? 'bg-brand-indigo border-brand-indigo text-white shadow-[0_2px_8px_0_rgba(14, 107, 216,0.2)] font-semibold scale-102'
                             : 'bg-white/50 border-warm-border text-warm-muted hover:text-warm-text hover:bg-white hover:border-warm-border'
                         }`}
                       >
@@ -226,7 +226,7 @@ export default function SetupPanel() {
                         onClick={() => toggleParameter(param)}
                         className={`px-3.5 py-1.5 border rounded-full text-[11.5px] font-medium transition-all duration-200 cursor-pointer ${
                           isSel
-                            ? 'bg-brand-indigo border-brand-indigo text-white shadow-[0_2px_8px_0_rgba(255,90,31,0.2)] font-semibold scale-102'
+                            ? 'bg-brand-indigo border-brand-indigo text-white shadow-[0_2px_8px_0_rgba(14, 107, 216,0.2)] font-semibold scale-102'
                             : 'bg-white/50 border-warm-border text-warm-muted hover:text-warm-text hover:bg-white hover:border-warm-border'
                         }`}
                       >
@@ -252,7 +252,7 @@ export default function SetupPanel() {
             <div className="flex flex-col gap-6 animate-fade-in">
               {/* Requirements Checklist */}
               <div className="border border-warm-border rounded-xl bg-warm-bg/40 p-4 flex flex-col gap-3">
-                <span className="text-[11px] font-bold text-warm-muted uppercase tracking-wider block">
+                <span className="text-[11px] font-semibold text-warm-muted   block">
                   Scenario Requirements Checklist
                 </span>
                 
@@ -269,11 +269,11 @@ export default function SetupPanel() {
                             <span className="text-[10px] text-warm-muted">{src.fields} metrics · {src.rows.toLocaleString()} records populated</span>
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded bg-sage-light text-sage border border-sage-border text-[9px] font-bold uppercase">Ready</span>
+                        <span className="px-2 py-0.5 rounded bg-sage-light text-sage border border-sage-border text-[11.5px] font-semibold ">Ready</span>
                       </div>
                     ))
                   ) : (
-                    <div className="flex items-start justify-between text-[12px] bg-[#FFF2EE] p-2.5 rounded-lg border border-peach/30">
+                    <div className="flex items-start justify-between text-[12px] bg-[#EAF2FE] p-2.5 rounded-lg border border-peach/30">
                       <div className="flex items-center gap-2">
                         <div className="h-5 w-5 rounded-full bg-peach/10 border border-peach/30 flex items-center justify-center">
                           <span className="text-[11px] font-bold text-brand-indigo">!</span>
@@ -283,7 +283,7 @@ export default function SetupPanel() {
                           <span className="text-[10px] text-warm-muted">Upload CSV or Excel file to populate workspace data tables.</span>
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-peach-light text-brand-indigo border border-peach/20 text-[9px] font-bold uppercase">Pending</span>
+                      <span className="px-2 py-0.5 rounded bg-peach-light text-brand-indigo border border-peach/20 text-[11.5px] font-semibold ">Pending</span>
                     </div>
                   )}
                 </div>
@@ -323,7 +323,7 @@ export default function SetupPanel() {
 
               {/* Active Sources List */}
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-bold text-warm-muted uppercase tracking-[0.08em] select-none block mb-1">
+                <span className="text-[11px] font-semibold text-warm-muted   select-none block mb-1">
                   Active Spreadsheet Tables ({setup.sources.length})
                 </span>
                 <div className="flex flex-col gap-2.5">
@@ -339,7 +339,7 @@ export default function SetupPanel() {
                             <div className="h-7 w-7 rounded-lg bg-lavender/35 border border-lavender/40 flex items-center justify-center">
                               <FileText className="h-4 w-4 text-brand-indigo" />
                             </div>
-                            <span className="text-[12px] font-bold font-mono text-warm-text truncate max-w-[240px]">
+                            <span className="text-[12px] font-bold tabular-nums text-warm-text truncate max-w-[240px]">
                               {src.name}
                             </span>
                           </div>
@@ -355,7 +355,7 @@ export default function SetupPanel() {
 
                         {isInspected && (
                           <div className="border-t border-warm-border/40 bg-white/70 p-3.5 flex flex-col gap-2 animate-float-up">
-                            <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wider block mb-1">Dataset Profile</span>
+                            <span className="text-[11.5px] font-semibold text-warm-muted   block mb-1">Dataset Profile</span>
                             <div className="flex items-center gap-4 text-[11px] text-warm-text font-sans">
                               <span><strong>Columns:</strong> {src.fields} metrics</span>
                               <span><strong>Rows:</strong> {src.rows.toLocaleString()} records</span>
@@ -373,7 +373,7 @@ export default function SetupPanel() {
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 bg-[#FAF9F7] border-t border-warm-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 font-sans">
+        <div className="p-4 sm:p-5 bg-[#F8FAFD] border-t border-warm-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 font-sans">
           <span className="text-[12px] text-warm-muted">
             {subtab === 'sources'
               ? `${setup.sources.length} baseline datasets loaded successfully`
@@ -384,9 +384,9 @@ export default function SetupPanel() {
             <button
               onClick={handleSaveDraft}
               disabled={saveDraftLoading}
-              className="px-3.5 py-2 border border-warm-border bg-white hover:bg-[#FAF9F7] rounded-xl text-[12px] font-semibold text-warm-text transition-colors cursor-pointer font-sans disabled:opacity-50 flex items-center gap-1.5 shadow-2xs"
+              className="px-3.5 py-2 border border-warm-border bg-white hover:bg-[#F8FAFD] rounded-xl text-[12px] font-semibold text-warm-text transition-colors cursor-pointer font-sans disabled:opacity-50 flex items-center gap-1.5 shadow-2xs"
             >
-              {saveDraftLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5A1F]" /> : draftSaved ? '✓ Saved' : 'Save Draft'}
+              {saveDraftLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0E6BD8]" /> : draftSaved ? '✓ Saved' : 'Save Draft'}
             </button>
             <button
               onClick={async () => {
@@ -421,7 +421,7 @@ export default function SetupPanel() {
                 }
               }}
               disabled={(!subtab || subtab === 'general') && isFormInvalid}
-              className="px-4 py-2 bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer font-sans disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-4 py-2 bg-[#0E6BD8] hover:opacity-90 active:opacity-100 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer font-sans disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span>{subtab === 'sources' ? 'View Setup Summary' : 'Proceed to Dimensions'}</span>
               <ArrowRight className="h-4 w-4" />

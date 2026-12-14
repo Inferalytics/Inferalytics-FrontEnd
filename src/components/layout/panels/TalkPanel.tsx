@@ -207,7 +207,7 @@ const renderFormattedText = (content: string, isUser = false) => {
         <div
           key={`code-${bIdx}`}
           className={`my-2.5 rounded-xl border overflow-hidden shadow-2xs select-text ${
-            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#FAF9F7]'
+            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#F8FAFD]'
           }`}
         >
           {block.language && block.language !== 'text' && block.language !== 'diagram' && (
@@ -245,7 +245,7 @@ const renderFormattedText = (content: string, isUser = false) => {
       const isResults = block.text.includes('RESULTS');
       return (
         <div key={`h1-${bIdx}`} className="flex items-center gap-2 mt-2.5 mb-1.5">
-          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#2C6E25] animate-pulse shrink-0" />}
+          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#0F7F4B] animate-pulse shrink-0" />}
           <h3 className={`text-[14px] font-black tracking-tight uppercase font-mono ${isUser ? 'text-white' : 'text-warm-text'}`}>
             {processInline(block.text)}
           </h3>
@@ -269,7 +269,7 @@ const renderFormattedText = (content: string, isUser = false) => {
     if (block.type === 'bullet') {
       return (
         <div key={`b-${bIdx}`} className="flex items-start gap-2 my-1 pl-1">
-          <span className={`${isUser ? 'text-white/80' : 'text-[#FF5A1F]'} font-bold select-none text-[12px] leading-tight`}>•</span>
+          <span className={`${isUser ? 'text-white/80' : 'text-[#0E6BD8]'} font-bold select-none text-[12px] leading-tight`}>•</span>
           <div className={`flex-1 text-[12.5px] leading-relaxed ${isUser ? 'text-white/95' : 'text-warm-text/90'}`}>
             {processInline(block.text)}
           </div>
@@ -281,7 +281,7 @@ const renderFormattedText = (content: string, isUser = false) => {
         <div key={`tbl-${bIdx}`} className={`my-2.5 overflow-x-auto rounded-xl border ${isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-white'} shadow-2xs`}>
           <table className="w-full text-left border-collapse text-[11.5px] font-sans">
             <thead>
-              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#FAF9F7] border-warm-border text-warm-text'} border-b text-[10.5px] font-mono uppercase font-bold`}>
+              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#F8FAFD] border-warm-border text-warm-text'} border-b text-[10.5px] font-mono uppercase font-bold`}>
                 {block.headers.map((h, hIdx) => (
                   <th key={hIdx} className={`py-2 px-3 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>
                     {processInline(h)}
@@ -291,7 +291,7 @@ const renderFormattedText = (content: string, isUser = false) => {
             </thead>
             <tbody className={isUser ? "divide-y divide-white/10" : "divide-y divide-warm-border/30"}>
               {block.rows.map((row, rIdx) => (
-                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#FFF2EE]/25 transition-colors"}>
+                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#EAF2FE]/25 transition-colors"}>
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
@@ -300,11 +300,11 @@ const renderFormattedText = (content: string, isUser = false) => {
                       }`}
                     >
                       {cell.includes('✓') ? (
-                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>
+                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>
                           {processInline(cell)}
                         </span>
                       ) : cell.startsWith('+') ? (
-                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>{processInline(cell)}</span>
+                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>{processInline(cell)}</span>
                       ) : (
                         processInline(cell)
                       )}
@@ -539,7 +539,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
       }
 
       // Upload file to backend server
-      const res = await api.uploadFile(file);
+      const res = await api.uploadFile(file, useStore.getState().activeBatchId);
       triggerToast(`File ingested: ${res?.data?.file_name || file.name}`);
       
       if (syncBackendState) {
@@ -792,7 +792,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
     try {
       const text = await file.text();
       const parsedRows = parseCsvString(text);
-      try { await api.uploadFile(file); } catch (uploadErr) { console.warn('Upload notice:', uploadErr); }
+      try { await api.uploadFile(file, useStore.getState().activeBatchId); } catch (uploadErr) { console.warn('Upload notice:', uploadErr); }
 
       const currentTable = useStore.getState().workspaceTable;
       if (parsedRows.length > 0) {
@@ -1009,8 +1009,8 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
         <div className="w-full max-w-xl flex flex-col items-center text-center gap-6 my-auto">
           
           {/* Logo / Badge */}
-          <div className="h-12 w-12 rounded-2xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-xs">
-            <Sparkles className="h-6 w-6 text-[#FF5A1F]" />
+          <div className="h-12 w-12 rounded-2xl bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center shadow-xs">
+            <Sparkles className="h-6 w-6 text-[#0E6BD8]" />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -1025,7 +1025,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
           {/* Clean Input Box */}
           <form
             onSubmit={handleSendTalkMessage}
-            className="w-full border border-warm-border/80 bg-white rounded-2xl p-2 shadow-card focus-within:ring-2 focus-within:ring-[#FF5A1F]/30 focus-within:border-[#FF5A1F] transition-all flex items-center gap-2"
+            className="w-full border border-warm-border/80 bg-white rounded-2xl p-2 shadow-card focus-within:ring-2 focus-within:ring-[#0E6BD8]/30 focus-within:border-[#0E6BD8] transition-all flex items-center gap-2"
           >
             <button
               type="button"
@@ -1050,7 +1050,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
               disabled={!talkInputText.trim() || chatLoading}
               className={`h-10 px-4 rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-bold transition-all ${
                 talkInputText.trim() && !chatLoading
-                  ? 'bg-[#FF5A1F] text-white hover:opacity-90 cursor-pointer shadow-xs'
+                  ? 'bg-[#0E6BD8] text-white hover:opacity-90 cursor-pointer shadow-xs'
                   : 'bg-warm-bg text-warm-muted pointer-events-none'
               }`}
             >
@@ -1070,7 +1070,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
               <button
                 key={chip}
                 onClick={() => handlePromptChipClick(chip)}
-                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#FFF2EE] border border-warm-border text-[12px] font-medium text-warm-text hover:text-[#FF5A1F] hover:border-[#FFD4C5] transition-all cursor-pointer shadow-2xs"
+                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#EAF2FE] border border-warm-border text-[12px] font-medium text-warm-text hover:text-[#0E6BD8] hover:border-[#C9DCF7] transition-all cursor-pointer shadow-2xs"
               >
                 {chip}
               </button>
@@ -1098,8 +1098,8 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
           {/* Card Header */}
           <div className="flex items-center justify-between pb-3 border-b border-warm-border/50 shrink-0">
             <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-2xs">
-                <Bot className="h-4.5 w-4.5 text-[#FF5A1F]" />
+              <div className="h-9 w-9 rounded-xl bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center shadow-2xs">
+                <Bot className="h-4.5 w-4.5 text-[#0E6BD8]" />
               </div>
               <div>
                 <span className="text-[14px] font-bold text-warm-text block leading-tight">
@@ -1137,12 +1137,12 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
               >
                 {msg.sender === 'ai' ? (
                   <div className="flex flex-col gap-1 w-full">
-                    <div className="text-[13.5px] text-warm-text leading-relaxed bg-[#FAF9F7] p-4 rounded-2xl rounded-tl-sm border border-warm-border shadow-2xs">
+                    <div className="text-[13.5px] text-warm-text leading-relaxed bg-[#F8FAFD] p-4 rounded-2xl rounded-tl-sm border border-warm-border shadow-2xs">
                       {renderFormattedText(msg.text)}
                     </div>
                     {msg.action === 'upload_prompt' && pipelineStage === 'awaiting_upload_decision' && !chatLoading && (
                       /* Legacy fallback — modal is now shown instead; this renders only if modal state is missing */
-                      <div className="mt-1 p-2.5 bg-[#FFF2EE] border border-[#FFD4C5] rounded-xl text-[11.5px] text-[#FF5A1F] font-semibold font-mono text-center">
+                      <div className="mt-1 p-2.5 bg-[#EAF2FE] border border-[#C9DCF7] rounded-xl text-[11.5px] text-[#0E6BD8] font-semibold font-mono text-center">
                         Waiting for your data source selection…
                       </div>
                     )}
@@ -1152,7 +1152,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
                     <span className="text-[10.5px] font-bold text-warm-muted uppercase tracking-wider font-mono">
                       {displayName}
                     </span>
-                    <div className="text-[13.5px] text-white leading-relaxed bg-[#1A1918] p-3.5 rounded-2xl rounded-tr-sm shadow-xs text-left font-normal">
+                    <div className="text-[13.5px] text-white leading-relaxed bg-[#0D1640] p-3.5 rounded-2xl rounded-tr-sm shadow-xs text-left font-normal">
                       {renderFormattedText(msg.text, true)}
                     </div>
                   </div>
@@ -1162,9 +1162,9 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
 
             {chatLoading && (
               <div className="flex gap-2.5 animate-float-up">
-                <div className="flex items-center gap-2.5 text-[13px] text-warm-muted bg-[#FAF9F7] px-4 py-3 rounded-2xl border border-warm-border shadow-2xs">
+                <div className="flex items-center gap-2.5 text-[13px] text-warm-muted bg-[#F8FAFD] px-4 py-3 rounded-2xl border border-warm-border shadow-2xs">
                   <span>Structuring data model & insights...</span>
-                  <Loader2 className="h-4 w-4 animate-spin text-[#FF5A1F]" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#0E6BD8]" />
                 </div>
               </div>
             )}
@@ -1184,7 +1184,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
                 key={chip}
                 onClick={() => handlePromptChipClick(chip)}
                 disabled={chatLoading}
-                className="px-3 py-1.5 rounded-full bg-[#FAF9F7] hover:bg-[#FFF2EE] border border-warm-border text-[12px] font-medium text-warm-text hover:text-[#FF5A1F] hover:border-[#FFD4C5] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+                className="px-3 py-1.5 rounded-full bg-[#F8FAFD] hover:bg-[#EAF2FE] border border-warm-border text-[12px] font-medium text-warm-text hover:text-[#0E6BD8] hover:border-[#C9DCF7] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
               >
                 {chip}
               </button>
@@ -1216,7 +1216,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="h-10 w-10 rounded-xl bg-[#FAF9F7] hover:bg-warm-bg border border-warm-border flex items-center justify-center text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0"
+              className="h-10 w-10 rounded-xl bg-[#F8FAFD] hover:bg-warm-bg border border-warm-border flex items-center justify-center text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0"
               title="Attach CSV or Excel data"
             >
               <Paperclip className="h-4 w-4" />
@@ -1228,14 +1228,14 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
                 value={talkInputText}
                 onChange={(e) => setTalkInputText(e.target.value)}
                 placeholder="Ask a question, request data projections, or test a what-if scenario..."
-                className="w-full h-10 pl-3.5 pr-11 border border-warm-border rounded-xl text-[13px] bg-[#FAF9F7]/60 text-warm-text focus:outline-none focus:border-[#FF5A1F] font-sans transition-all"
+                className="w-full h-10 pl-3.5 pr-11 border border-warm-border rounded-xl text-[13px] bg-[#F8FAFD]/60 text-warm-text focus:outline-none focus:border-[#0E6BD8] font-sans transition-all"
               />
               <button
                 type="submit"
                 disabled={!talkInputText.trim() || chatLoading}
                 className={`absolute right-1.5 top-1.5 h-7 w-7 rounded-lg flex items-center justify-center transition-all ${
                   talkInputText.trim() && !chatLoading
-                    ? 'bg-[#FF5A1F] text-white hover:opacity-90 cursor-pointer shadow-xs'
+                    ? 'bg-[#0E6BD8] text-white hover:opacity-90 cursor-pointer shadow-xs'
                     : 'bg-transparent text-warm-muted pointer-events-none'
                 }`}
               >
@@ -1262,8 +1262,8 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
         {/* Card Header */}
         <div className="flex items-center justify-between pb-3 border-b border-warm-border/50 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-2xs">
-              <Bot className="h-4 w-4 text-[#FF5A1F]" />
+            <div className="h-8 w-8 rounded-xl bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center shadow-2xs">
+              <Bot className="h-4 w-4 text-[#0E6BD8]" />
             </div>
             <div>
               <span className="text-[13px] font-bold text-warm-text block leading-tight">
@@ -1278,7 +1278,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => navigate(`/dashboard/dimensions${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF2EE] hover:bg-[#FFE5DC] text-[#FF5A1F] text-[11px] font-bold border border-[#FFD4C5] transition-all cursor-pointer shadow-2xs"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EAF2FE] hover:bg-[#D6E6FB] text-[#0E6BD8] text-[11px] font-bold border border-[#C9DCF7] transition-all cursor-pointer shadow-2xs"
               title="Proceed to Dimensions"
             >
               <span>Dimensions</span>
@@ -1311,17 +1311,17 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
             >
               {msg.sender === 'ai' ? (
                 <div className="flex flex-col gap-1 w-full">
-                  <div className="text-[12.5px] text-warm-text leading-relaxed bg-[#FAF9F7] p-3.5 rounded-2xl rounded-tl-sm border border-warm-border shadow-2xs">
+                  <div className="text-[12.5px] text-warm-text leading-relaxed bg-[#F8FAFD] p-3.5 rounded-2xl rounded-tl-sm border border-warm-border shadow-2xs">
                     {renderFormattedText(msg.text)}
                   </div>
                   {msg.action === 'upload_prompt' && pipelineStage === 'awaiting_upload_decision' && !chatLoading && (
-                    <div className="mt-1 p-2.5 bg-white border border-[#E5E1D8] rounded-xl shadow-xs flex flex-col gap-2">
+                    <div className="mt-1 p-2.5 bg-white border border-[#DCE3F0] rounded-xl shadow-xs flex flex-col gap-2">
                       <span className="text-[10px] font-mono font-bold text-warm-muted uppercase tracking-wide">Add your own data?</span>
                       <div className="flex gap-2">
-                        <button onClick={handlePipelineYesUpload} className="flex-1 py-1.5 rounded-lg bg-[#FF5A1F] text-white text-[11.5px] font-bold hover:opacity-90 transition-all cursor-pointer shadow-xs">
+                        <button onClick={handlePipelineYesUpload} className="flex-1 py-1.5 rounded-lg bg-[#0E6BD8] text-white text-[11.5px] font-bold hover:opacity-90 transition-all cursor-pointer shadow-xs">
                           Yes — Upload CSV
                         </button>
-                        <button onClick={handlePipelineNoUpload} className="flex-1 py-1.5 rounded-lg border border-[#E5E1D8] text-warm-text text-[11.5px] font-semibold hover:bg-[#FAF9F7] transition-all cursor-pointer">
+                        <button onClick={handlePipelineNoUpload} className="flex-1 py-1.5 rounded-lg border border-[#DCE3F0] text-warm-text text-[11.5px] font-semibold hover:bg-[#F8FAFD] transition-all cursor-pointer">
                           No — Web Only
                         </button>
                       </div>
@@ -1333,7 +1333,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
                   <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wider font-mono">
                     {displayName}
                   </span>
-                  <div className="text-[12.5px] text-white leading-relaxed bg-[#1A1918] p-3 rounded-2xl rounded-tr-sm shadow-xs text-left font-normal">
+                  <div className="text-[12.5px] text-white leading-relaxed bg-[#0D1640] p-3 rounded-2xl rounded-tr-sm shadow-xs text-left font-normal">
                     {renderFormattedText(msg.text, true)}
                   </div>
                 </div>
@@ -1343,9 +1343,9 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
 
           {chatLoading && (
             <div className="flex gap-2.5 animate-float-up">
-              <div className="flex items-center gap-2 text-[12px] text-warm-muted bg-[#FAF9F7] px-3.5 py-2.5 rounded-2xl border border-warm-border shadow-2xs">
+              <div className="flex items-center gap-2 text-[12px] text-warm-muted bg-[#F8FAFD] px-3.5 py-2.5 rounded-2xl border border-warm-border shadow-2xs">
                 <span>Updating workspace data...</span>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5A1F]" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0E6BD8]" />
               </div>
             </div>
           )}
@@ -1366,7 +1366,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
               key={chip}
               onClick={() => handlePromptChipClick(chip)}
               disabled={chatLoading}
-              className="px-2.5 py-1 rounded-full bg-[#FAF9F7] hover:bg-[#FFF2EE] border border-warm-border text-[11px] font-medium text-warm-text hover:text-[#FF5A1F] hover:border-[#FFD4C5] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+              className="px-2.5 py-1 rounded-full bg-[#F8FAFD] hover:bg-[#EAF2FE] border border-warm-border text-[11px] font-medium text-warm-text hover:text-[#0E6BD8] hover:border-[#C9DCF7] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
             >
               {chip}
             </button>
@@ -1398,7 +1398,7 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="h-9 w-9 rounded-xl bg-[#FAF9F7] hover:bg-warm-bg border border-warm-border flex items-center justify-center text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0"
+            className="h-9 w-9 rounded-xl bg-[#F8FAFD] hover:bg-warm-bg border border-warm-border flex items-center justify-center text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0"
             title="Attach CSV or Excel data"
           >
             <Paperclip className="h-3.5 w-3.5" />
@@ -1411,14 +1411,14 @@ export default function TalkPanel({ triggerToast }: TalkPanelProps) {
               onChange={(e) => setTalkInputText(e.target.value)}
               placeholder={showDataSourceModal ? 'Select a data source above to continue…' : "Ask a question or test 'what-if'..."}
               disabled={showDataSourceModal}
-              className="w-full h-9 pl-3 pr-10 border border-warm-border rounded-xl text-[12.5px] bg-[#FAF9F7]/60 text-warm-text focus:outline-none focus:border-[#FF5A1F] font-sans transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full h-9 pl-3 pr-10 border border-warm-border rounded-xl text-[12.5px] bg-[#F8FAFD]/60 text-warm-text focus:outline-none focus:border-[#0E6BD8] font-sans transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             />
             <button
               type="submit"
               disabled={!talkInputText.trim() || chatLoading || showDataSourceModal}
               className={`absolute right-1 top-1 h-7 w-7 rounded-lg flex items-center justify-center transition-all ${
                 talkInputText.trim() && !chatLoading && !showDataSourceModal
-                  ? 'bg-[#FF5A1F] text-white hover:opacity-90 cursor-pointer shadow-xs'
+                  ? 'bg-[#0E6BD8] text-white hover:opacity-90 cursor-pointer shadow-xs'
                   : 'bg-transparent text-warm-muted pointer-events-none'
               }`}
             >

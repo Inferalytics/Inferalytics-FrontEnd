@@ -281,36 +281,22 @@ export default function BuildPanel() {
   );
 
   return (
-    <div className="flex flex-col gap-6 animate-float-up w-full max-w-[1280px] mx-auto pt-2 pb-16 font-sans select-none">
+    <div className="flex flex-col gap-4 animate-float-up w-full max-w-[1280px] mx-auto pb-16 font-sans select-none">
       
-      {/* Workspace Header Card */}
-      <div className="bg-white border border-warm-border rounded-2xl shadow-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#FF5A1F] font-bold bg-[#FFF2EE] px-2.5 py-0.5 rounded-full border border-[#FFD4C5]">
-              Screen 02 · Dimensions
-            </span>
-            <span className="text-[11px] text-warm-muted font-mono font-medium">
-              · {DIMENSIONS.length} Active Nodes
-            </span>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <h2 className="v-h">Structure</h2>
+          <div className="v-sec-s mt-0.5">
+            The {DIMENSIONS.length} columns of your table, how they relate, and the growth rates already in the data
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-warm-text mt-1.5 tracking-tight">
-            Dimensions & Vector Relationships
-          </h1>
-          <p className="text-[12.5px] text-warm-muted mt-0.5">
-            Organize categorical breakdown axes, time dimensional parameters, and pre-calculated baseline growth rates.
-          </p>
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => navigate(`/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 text-white text-[12.5px] font-bold shadow-xs cursor-pointer transition-all"
-          >
-            <span>Proceed to Scenarios</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
+        <button
+          className="v-btn primary sm"
+          onClick={() => navigate(`/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
+        >
+          Open optimiser<ArrowRight />
+        </button>
       </div>
 
       <div className="w-full overflow-x-auto no-scrollbar pb-4 relative">
@@ -321,18 +307,18 @@ export default function BuildPanel() {
             <button
               type="button"
               onClick={() => setZoom(z => Math.max(0.5, z - 0.1))}
-              className="h-6 w-6 rounded bg-[#FAF9F7] hover:bg-warm-bg text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors border border-warm-border/50"
+              className="h-6 w-6 rounded bg-[#F8FAFD] hover:bg-warm-bg text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors border border-warm-border/50"
               title="Zoom Out"
             >
               -
             </button>
-            <span className="text-[10px] font-mono font-bold text-warm-muted px-1 min-w-[36px] text-center">
+            <span className="text-[10px] tabular-nums font-bold text-warm-muted px-1 min-w-[36px] text-center">
               {Math.round(zoom * 100)}%
             </span>
             <button
               type="button"
               onClick={() => setZoom(z => Math.min(1.5, z + 0.1))}
-              className="h-6 w-6 rounded bg-[#FAF9F7] hover:bg-warm-bg text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors border border-warm-border/50"
+              className="h-6 w-6 rounded bg-[#F8FAFD] hover:bg-warm-bg text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors border border-warm-border/50"
               title="Zoom In"
             >
               +
@@ -340,7 +326,7 @@ export default function BuildPanel() {
             <button
               type="button"
               onClick={() => setZoom(1)}
-              className="ml-1 px-2 py-0.5 rounded bg-[#FFF2EE] hover:bg-[#FFE5DC] text-[#FF5A1F] font-bold text-[9.5px] uppercase cursor-pointer transition-colors border border-[#FFD4C5]"
+              className="ml-1 px-2 py-0.5 rounded bg-[#EAF2FE] hover:bg-[#D6E6FB] text-[#0E6BD8] font-semibold text-[11.5px]  cursor-pointer transition-colors border border-[#C9DCF7]"
               title="Reset Zoom"
             >
               Reset
@@ -365,7 +351,7 @@ export default function BuildPanel() {
                 <g key={i}>
                   <path
                     d={directBezier(ln.x1, ln.y1, ln.x2, ln.y2)}
-                    stroke={isActive ? '#FF5A1F' : '#C2BDB7'}
+                    stroke={isActive ? '#0E6BD8' : '#B9C4D8'}
                     strokeWidth={isActive ? 2.4 : 1.4}
                     fill="none"
                     strokeDasharray={isActive ? '6 4' : '4 6'}
@@ -373,12 +359,12 @@ export default function BuildPanel() {
                     style={{ transition: 'stroke 0.25s' }}
                   />
                   <circle cx={ln.x1} cy={ln.y1} r={isActive ? 4.5 : 3}
-                    fill={isActive ? '#FF5A1F' : '#C2BDB7'}
+                    fill={isActive ? '#0E6BD8' : '#B9C4D8'}
                     style={{ transition: 'fill 0.2s' }}
                   />
                   <circle cx={ln.x2} cy={ln.y2} r={isActive ? 4.5 : 2.5}
-                    fill={isActive ? '#FFF2EE' : '#F5F3F0'}
-                    stroke={isActive ? '#FF5A1F' : '#C2BDB7'}
+                    fill={isActive ? '#EAF2FE' : '#F4F7FC'}
+                    stroke={isActive ? '#0E6BD8' : '#B9C4D8'}
                     strokeWidth={isActive ? 1.8 : 1.2}
                     style={{ transition: 'stroke 0.2s' }}
                   />
@@ -401,7 +387,7 @@ export default function BuildPanel() {
                   drag?.idx === i ? 'cursor-grabbing shadow-lg z-30' : 'cursor-grab z-20'
                 } ${
                   isSelected
-                    ? 'border-[#FF5A1F] ring-2 ring-[#FF5A1F]/20 shadow-md'
+                    ? 'border-[#0E6BD8] ring-2 ring-[#0E6BD8]/20 shadow-md'
                     : 'border-warm-border hover:shadow-md hover:border-warm-text/20'
                 }`}
                 style={{ left: pos.x, top: pos.y, width: CARD_W }}
@@ -409,26 +395,26 @@ export default function BuildPanel() {
                 <div className="p-3.5 pb-2 flex flex-col gap-1.5 font-sans">
                   <div className="flex justify-between items-center">
                     <span className="text-[12.5px] font-bold text-warm-text">{d.name}</span>
-                    {d.id === 'reg' && <Pin className="h-3.5 w-3.5 text-[#FF5A1F] shrink-0 fill-current" />}
+                    {d.id === 'reg' && <Pin className="h-3.5 w-3.5 text-[#0E6BD8] shrink-0 fill-current" />}
                   </div>
-                  <span className={`w-fit text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full uppercase border ${
-                    d.type === 'numeric'     ? 'bg-[#EAE8F7] text-[#5B50A0] border-[#D4D0EE]' :
-                    d.type === 'categorical' ? 'bg-[#FFF2EE] text-[#FF5A1F] border-[#FFD4C5]' :
-                                              'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]'
+                  <span className={`w-fit text-[11.5px] tabular-nums font-semibold px-2 py-0.5 rounded-full  border ${
+                    d.type === 'numeric'     ? 'bg-[#EEF1FB] text-[#172C8A] border-[#C9D3E5]' :
+                    d.type === 'categorical' ? 'bg-[#EAF2FE] text-[#0E6BD8] border-[#C9DCF7]' :
+                                              'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]'
                   }`}>{d.type}</span>
                 </div>
 
                 <div className="px-3.5 pb-3 flex flex-col gap-0.5 border-b border-warm-border/30">
                   {d.samples.map((s, si) => (
-                    <span key={si} className="text-[11px] font-mono text-warm-muted leading-tight">{s}</span>
+                    <span key={si} className="text-[11px] tabular-nums text-warm-muted leading-tight">{s}</span>
                   ))}
                 </div>
 
-                <div className="px-3.5 py-2 bg-[#FAF9F7] flex items-center gap-2">
+                <div className="px-3.5 py-2 bg-[#F8FAFD] flex items-center gap-2">
                   {d.status === 'ok' ? (
-                    <><span className="h-2 w-2 rounded-full bg-sage animate-pulse shrink-0" /><span className="text-[10.5px] font-mono text-warm-muted font-medium">Vectorised ✓</span></>
+                    <><span className="h-2 w-2 rounded-full bg-sage animate-pulse shrink-0" /><span className="text-[10.5px] tabular-nums text-warm-muted font-medium">Vectorised ✓</span></>
                   ) : (
-                    <><RotateCw className="h-3 w-3 text-[#FF5A1F] animate-spin shrink-0" /><span className="text-[10.5px] font-mono text-[#FF5A1F] font-semibold">Vectorising...</span></>
+                    <><RotateCw className="h-3 w-3 text-[#0E6BD8] animate-spin shrink-0" /><span className="text-[10.5px] tabular-nums text-[#0E6BD8] font-semibold">Vectorising...</span></>
                   )}
                 </div>
               </div>
@@ -440,20 +426,20 @@ export default function BuildPanel() {
         <div ref={rightColRef} className="flex-1 max-w-[580px] mx-auto flex flex-col gap-5 z-20 min-w-0">
 
           {/* Growth Rates table */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/50 flex items-center justify-between font-sans">
+          <div className="bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#F8FAFD]/50 flex items-center justify-between font-sans">
               <div className="flex items-center gap-2">
-                <div className="h-6 w-6 rounded-lg bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center">
-                  <Sparkles className="h-3.5 w-3.5 text-[#FF5A1F]" />
+                <div className="h-6 w-6 rounded-lg bg-[#EAF2FE] border border-[#C9DCF7] flex items-center justify-center">
+                  <Sparkles className="h-3.5 w-3.5 text-[#0E6BD8]" />
                 </div>
                 <span className="text-[13px] font-bold text-warm-text">Pre-calculated Growth Rates</span>
               </div>
-              <span className="text-[10px] font-mono text-warm-muted">from uploaded batch data</span>
+              <span className="text-[10px] tabular-nums text-warm-muted">from uploaded batch data</span>
             </div>
 
-            <table className="w-full text-left border-collapse text-[12px] font-mono">
+            <table className="w-full text-left border-collapse text-[12px] tabular-nums">
               <thead>
-                <tr className="bg-[#FAF9F7] text-warm-muted font-sans font-bold border-b border-warm-border text-[11px]">
+                <tr className="bg-[#F8FAFD] text-warm-muted font-sans font-bold border-b border-warm-border text-[11px]">
                   <th className="p-3 pl-4">Segment</th>
                   <th className="p-3 text-right">Q1</th>
                   <th className="p-3 text-right">Q2</th>
@@ -469,43 +455,43 @@ export default function BuildPanel() {
                     ref={el => { rowRefs.current[gi] = el; }}
                     className={`transition-colors ${
                       gi < DIMENSIONS.length && DIMENSIONS[gi]?.id === selectedId
-                        ? 'bg-[#FFF2EE]/40'
-                        : 'hover:bg-[#FAF9F7]'
+                        ? 'bg-[#EAF2FE]/40'
+                        : 'hover:bg-[#F8FAFD]'
                     }`}
                   >
                     <td className="p-3 pl-4 font-sans font-semibold text-warm-text">{gr.segment}</td>
                     <td className="p-3 text-right text-warm-muted tabular-nums">{gr.q1}</td>
                     <td className="p-3 text-right text-warm-muted tabular-nums">{gr.q2}</td>
                     <td className="p-3 text-right text-warm-muted tabular-nums">{gr.q3}</td>
-                    <td className="p-3 text-right font-semibold text-[#FF5A1F] tabular-nums">{gr.q4Proj}</td>
-                    <td className={`p-3 pr-4 text-right font-bold tabular-nums ${gr.yoy.startsWith('+') ? 'text-[#2C6E25]' : 'text-[#9B1C1C]'}`}>{gr.yoy}</td>
+                    <td className="p-3 text-right font-semibold text-[#0E6BD8] tabular-nums">{gr.q4Proj}</td>
+                    <td className={`p-3 pr-4 text-right font-bold tabular-nums ${gr.yoy.startsWith('+') ? 'text-[#0F7F4B]' : 'text-[#9B1C1C]'}`}>{gr.yoy}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
 
-            <div className="px-4 py-2.5 bg-[#FAF9F7] border-t border-warm-border/60 flex items-center justify-between text-[11px] font-mono">
+            <div className="px-4 py-2.5 bg-[#F8FAFD] border-t border-warm-border/60 flex items-center justify-between text-[11px] tabular-nums">
               <span className="text-warm-muted">Baseline growth · {batchGrowthRates.length} segment{batchGrowthRates.length === 1 ? '' : 's'} shown</span>
-              <span className="text-[#FF5A1F] font-sans font-semibold hover:underline cursor-pointer">Expand all →</span>
+              <span className="text-[#0E6BD8] font-sans font-semibold hover:underline cursor-pointer">Expand all →</span>
             </div>
           </div>
 
           {/* ECR World Model Assets */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden font-sans">
-            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/50 flex items-center justify-between">
+          <div className="bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden font-sans">
+            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#F8FAFD]/50 flex items-center justify-between">
               <span className="text-[13px] font-bold text-warm-text">ECR World Model Assets</span>
-              <span className="text-[10px] font-mono text-[#FF5A1F] bg-[#FFF2EE] border border-[#FFD4C5] px-2.5 py-0.5 rounded-full font-bold">{ecrAssets.length} active</span>
+              <span className="text-[10px] tabular-nums text-[#0E6BD8] bg-[#EAF2FE] border border-[#C9DCF7] px-2.5 py-0.5 rounded-full font-bold">{ecrAssets.length} active</span>
             </div>
             <div className="p-3.5 flex flex-col gap-2 max-h-[300px] overflow-y-auto custom-scrollbar">
               {ecrAssets.length === 0 && (
-                <div className="text-[11px] text-warm-muted italic p-4 border border-dashed border-warm-border rounded-xl text-center bg-[#FAF9F7]">
+                <div className="text-[11px] text-warm-muted italic p-4 border border-dashed border-warm-border rounded-xl text-center bg-[#F8FAFD]">
                   No ECR assets yet. Upload data to populate the Data Model.
                 </div>
               )}
               {ecrAssets.map((asset) => {
                 const isExpanded = expandedEcrAsset === asset.id;
                 return (
-                  <div key={asset.id} className="flex flex-col border border-warm-border/60 rounded-xl bg-[#FAF9F7]/60 overflow-hidden transition-all duration-200 shrink-0">
+                  <div key={asset.id} className="flex flex-col border border-warm-border/60 rounded-xl bg-[#F8FAFD]/60 overflow-hidden transition-all duration-200 shrink-0">
                     <div
                       onClick={() => setExpandedEcrAsset(isExpanded ? null : asset.id)}
                       className="p-3 flex items-center justify-between cursor-pointer hover:bg-white transition-colors"
@@ -514,12 +500,12 @@ export default function BuildPanel() {
                         <span className="text-[12px] font-bold text-warm-text">{asset.name}</span>
                         <span className="text-[10px] text-warm-muted truncate">{asset.desc}</span>
                       </div>
-                      <span className="text-[10.5px] text-[#FF5A1F] font-semibold hover:underline select-none">
+                      <span className="text-[10.5px] text-[#0E6BD8] font-semibold hover:underline select-none">
                         {isExpanded ? 'Collapse' : 'Inspect'}
                       </span>
                     </div>
                     {isExpanded && (
-                      <div className="p-3 border-t border-warm-border/40 bg-white text-[11.5px] text-warm-text/90 leading-relaxed font-mono animate-float-up">
+                      <div className="p-3 border-t border-warm-border/40 bg-white text-[11.5px] text-warm-text/90 leading-relaxed tabular-nums animate-float-up">
                         {asset.details}
                       </div>
                     )}
@@ -530,35 +516,35 @@ export default function BuildPanel() {
           </div>
 
           {/* Drafted Relationships */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden font-sans">
-            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/50 flex items-center justify-between">
+          <div className="bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden font-sans">
+            <div className="px-4 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#F8FAFD]/50 flex items-center justify-between">
               <span className="text-[13px] font-bold text-warm-text">Drafted Relationships</span>
-              <span className="text-[10px] font-mono text-warm-muted">{effectiveRelationships.length} connection{effectiveRelationships.length === 1 ? '' : 's'} · confirm to lock</span>
+              <span className="text-[10px] tabular-nums text-warm-muted">{effectiveRelationships.length} connection{effectiveRelationships.length === 1 ? '' : 's'} · confirm to lock</span>
             </div>
             <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {effectiveRelationships.length === 0 && (
-                <div className="col-span-2 text-[11px] text-warm-muted italic p-4 border border-dashed border-warm-border rounded-xl text-center bg-[#FAF9F7]">
+                <div className="col-span-2 text-[11px] text-warm-muted italic p-4 border border-dashed border-warm-border rounded-xl text-center bg-[#F8FAFD]">
                   No relationships drafted yet.
                 </div>
               )}
               {effectiveRelationships.map((rel, ri) => (
-                <div key={ri} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F7]/70 border border-warm-border/60 hover:bg-white hover:border-[#FF5A1F]/40 transition-all shadow-2xs">
+                <div key={ri} className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAFD]/70 border border-warm-border/60 hover:bg-white hover:border-[#0E6BD8]/40 transition-all shadow-2xs">
                   <input
                     type="checkbox"
                     checked={rel.confirmed}
                     onChange={() => toggleRelationshipConfirmed(ri)}
-                    className="rounded border-warm-border text-[#FF5A1F] focus:ring-[#FF5A1F] h-4 w-4 cursor-pointer mt-0.5 shrink-0"
+                    className="rounded border-warm-border text-[#0E6BD8] focus:ring-[#0E6BD8] h-4 w-4 cursor-pointer mt-0.5 shrink-0"
                   />
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-warm-text">
                       <span>{rel.a}</span>
-                      <span className="text-[#FF5A1F] font-mono font-bold">{rel.op}</span>
+                      <span className="text-[#0E6BD8] tabular-nums font-bold">{rel.op}</span>
                       <span>{rel.b}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-[9.5px] text-warm-muted truncate">({rel.note})</span>
-                      <span className={`text-[8px] font-bold px-1.5 py-0.2 rounded-full uppercase shrink-0 border ${
-                        rel.confirmed ? 'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]' : 'bg-[#FFF2EE] text-[#FF5A1F] border-[#FFD4C5]'
+                      <span className={`text-[11.5px] font-semibold px-1.5 py-0.2 rounded-full  shrink-0 border ${
+                        rel.confirmed ? 'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]' : 'bg-[#EAF2FE] text-[#0E6BD8] border-[#C9DCF7]'
                       }`}>{rel.confirmed ? 'confirmed' : 'review'}</span>
                     </div>
                   </div>
@@ -568,7 +554,7 @@ export default function BuildPanel() {
             <div className="px-3.5 pb-3.5">
               <button
                 onClick={() => navigate(`/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-                className="w-full py-2.5 bg-[#FF5A1F] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 bg-[#0E6BD8] hover:opacity-90 text-white rounded-xl text-[12.5px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Construct Optimization Matrix & Run Scenarios</span>
                 <ArrowRight className="h-4 w-4" />

@@ -159,7 +159,7 @@ export default function Header() {
             }}
             className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white hover:bg-warm-bg text-[12px] font-medium text-warm-text transition-all duration-150 shadow-2xs border border-warm-border cursor-pointer whitespace-nowrap"
           >
-            <FolderKanban className="h-3.5 w-3.5 text-[#FF5A1F] shrink-0" />
+            <FolderKanban className="h-3.5 w-3.5 text-[#0E6BD8] shrink-0" />
             <span className="truncate block font-sans font-semibold max-w-[110px] sm:max-w-[150px]" title={activeBatch.name}>
               {activeBatch.name}
             </span>
@@ -179,7 +179,7 @@ export default function Header() {
                       navigate(`/dashboard/conversation?batch=${newId}`);
                     }
                   }}
-                  className="flex items-center gap-1 text-[10.5px] font-bold text-[#FF5A1F] hover:underline cursor-pointer lowercase"
+                  className="flex items-center gap-1 text-[10.5px] font-bold text-[#0E6BD8] hover:underline cursor-pointer lowercase"
                 >
                   <Plus className="h-3 w-3" />
                   new workspace
@@ -194,8 +194,8 @@ export default function Header() {
                       key={b.id}
                       className={`w-full px-2.5 py-2 rounded-xl text-[12px] flex items-center justify-between transition-colors group ${
                         isCurrent
-                          ? 'bg-[#FFF2EE] text-[#FF5A1F] font-semibold border border-[#FFD4C5]'
-                          : 'hover:bg-[#FAF9F7] text-warm-text border border-transparent'
+                          ? 'bg-[#EAF2FE] text-[#0E6BD8] font-semibold border border-[#C9DCF7]'
+                          : 'hover:bg-[#F8FAFD] text-warm-text border border-transparent'
                       }`}
                     >
                       <button
@@ -212,14 +212,14 @@ export default function Header() {
                       >
                         <span className={`h-2 w-2 rounded-full shrink-0 ${
                           isCurrent 
-                            ? 'bg-[#FF5A1F] animate-pulse' 
+                            ? 'bg-[#0E6BD8] animate-pulse' 
                             : 'bg-warm-muted/40'
                         }`} />
                         <span className="truncate max-w-[170px] block">{b.name}</span>
                       </button>
 
                       <div className="flex items-center gap-1">
-                        {isCurrent && <Check className="h-3.5 w-3.5 text-[#FF5A1F] shrink-0" />}
+                        {isCurrent && <Check className="h-3.5 w-3.5 text-[#0E6BD8] shrink-0" />}
                         {batches.length > 1 && !isCurrent && (
                           <button
                             onClick={async (e) => {
@@ -276,7 +276,7 @@ export default function Header() {
             className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white hover:bg-warm-bg text-[12px] text-warm-text transition-all duration-150 shadow-2xs border border-warm-border cursor-pointer whitespace-nowrap"
           >
             <Cpu className="h-3.5 w-3.5 text-brand-indigo shrink-0" />
-            <span className="text-[9.5px] font-bold bg-[#EAE8F7] text-brand-indigo px-1.5 py-0.5 rounded-md font-mono uppercase">
+            <span className="text-[9.5px] font-bold bg-[#EEF1FB] text-brand-indigo px-1.5 py-0.5 rounded-md font-mono uppercase">
               ENGINE
             </span>
             <span className="font-sans font-medium">
@@ -314,7 +314,7 @@ export default function Header() {
                       className={`w-full text-left px-3 py-2 rounded-xl text-[12px] transition-all cursor-pointer flex flex-col gap-0.5 ${
                         isSelected
                           ? 'bg-lavender/30 text-brand-indigo font-bold border border-lavender/50'
-                          : 'hover:bg-[#FAF9F7] text-warm-text border border-transparent'
+                          : 'hover:bg-[#F8FAFD] text-warm-text border border-transparent'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -333,7 +333,7 @@ export default function Header() {
       </div>
 
       {/* ── Centre: 3-Screen Segmented Pill Switcher (Zero Overlap) ── */}
-      <nav className="flex items-center gap-1 bg-[#F0ECE6]/80 p-1 rounded-full border border-warm-border/70 shadow-inner">
+      <nav className="flex items-center gap-1 bg-[#EEF2F8]/80 p-1 rounded-full border border-warm-border/70 shadow-inner">
         {screensList.map(s => {
           const isActive = currentTab === s.path;
           const isEmpty = s.count === 0;
@@ -353,7 +353,7 @@ export default function Header() {
               <span>{s.label}</span>
               {!!s.count && (
                 <span className={`text-[9.5px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
-                  isActive ? 'bg-[#FFF2EE] text-[#FF5A1F]' : 'bg-white/70 text-warm-muted border border-warm-border/60'
+                  isActive ? 'bg-[#EAF2FE] text-[#0E6BD8]' : 'bg-white/70 text-warm-muted border border-warm-border/60'
                 }`}>
                   {s.count}
                 </span>
@@ -375,7 +375,7 @@ export default function Header() {
               }
             }} />
           ) : (
-            <div className="h-8 w-8 rounded-full bg-[#FF5A1F] flex items-center justify-center cursor-pointer group">
+            <div className="h-8 w-8 rounded-full bg-[#0E6BD8] flex items-center justify-center cursor-pointer group">
               <span className="text-[11px] font-bold text-white font-sans">
                 {(user?.firstName?.[0] || 'U') + (user?.lastName?.[0] || '')}
               </span>

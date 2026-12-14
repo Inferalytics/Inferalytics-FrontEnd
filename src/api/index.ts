@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient.ts';
 import { streamAgentChat, type AgentStreamHandlers } from './agentStream.ts';
 import type {
+  ScenariosListResponse,
   BatchSessionResponse,
   CreateBatchResponse,
   ListBatchResponse,
@@ -106,7 +107,14 @@ export const api = {
   },
 
   // ─── Data Population ──────────────────────────────────────────────────────
-  uploadFile: async (file: File) => {
+  /**
+   * The upload endpoints write to the server's active batch. That pointer is shared by every
+   * session of the account, so pass the open workspace to re-point it right before uploading.
+   */
+  uploadFile: async (file: File, batchId?: string | null) => {
+    if (batchId) {
+      try { await axiosClient.post('/batching/switch', { batch_id: batchId }); } catch { /* upload anyway */ }
+    }
     if (file.name.toLowerCase().endsWith('.json')) {
       const text = await file.text();
       const parsedData = JSON.parse(text);
@@ -224,6 +232,12 @@ export const api = {
 
   getForecastScenarios: async () => {
     const res = await axiosClient.get<ForecastScenariosResponse>('/optimization/forecast/scenarios');
+    return res.data;
+  },
+
+  /** Every optimisation and forecast scenario stored for the active batch (summary only, no tree). */
+  listScenarios: async () => {
+    const res = await axiosClient.get<ScenariosListResponse>('/optimization/scenarios');
     return res.data;
   },
 

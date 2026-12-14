@@ -159,35 +159,35 @@ function TooltipCard({ item }: { item: ChartItem }) {
   return (
     <div className="bg-white border border-warm-border rounded-xl px-4 py-3 shadow-md flex gap-5 flex-wrap text-[11px]">
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Label</div>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Label</div>
         <div className="font-bold text-warm-text max-w-[180px] truncate">{item.label}</div>
       </div>
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Original</div>
-        <div className="font-mono">{fmtN(item.original, 0)}</div>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Original</div>
+        <div className="tabular-nums">{fmtN(item.original, 0)}</div>
       </div>
       <div className="flex items-center text-warm-muted/40">→</div>
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Final</div>
-        <div className="font-mono">{fmtN(item.final, 0)}</div>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Final</div>
+        <div className="tabular-nums">{fmtN(item.final, 0)}</div>
       </div>
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Delta</div>
-        <div className={`font-mono font-bold ${signCls(item.delta)}`}>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Delta</div>
+        <div className={`tabular-nums font-bold ${signCls(item.delta)}`}>
           {item.delta >= 0 ? '+' : ''}{fmtN(item.delta, 0)}
         </div>
       </div>
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Change</div>
-        <div className={`font-mono font-bold ${signCls(item.delta)}`}>{item.changePct}</div>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Change</div>
+        <div className={`tabular-nums font-bold ${signCls(item.delta)}`}>{item.changePct}</div>
       </div>
       <div>
-        <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">EGR Contribution</div>
-        <div className={`font-mono font-bold ${signCls(item.egrPct)}`}>{item.egrPctStr}</div>
+        <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">EGR Contribution</div>
+        <div className={`tabular-nums font-bold ${signCls(item.egrPct)}`}>{item.egrPctStr}</div>
       </div>
       {item.provenance && (
         <div className="border-l border-warm-border/40 pl-3">
-          <div className="text-[9px] font-bold uppercase text-warm-muted mb-0.5">Source</div>
+          <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Source</div>
           <div className="flex items-center gap-1 text-blue-600 font-medium">
             <Globe className="h-3 w-3" />
             {item.provenance.source_url ? (
@@ -205,7 +205,7 @@ function TooltipCard({ item }: { item: ChartItem }) {
               <span>{item.provenance.source_name || item.provenance.source_type}</span>
             )}
             {item.provenance.confidence != null && (
-              <span className="text-[9px] text-warm-muted font-mono">
+              <span className="text-[9px] text-warm-muted tabular-nums">
                 ({(item.provenance.confidence * 100).toFixed(0)}%)
               </span>
             )}
@@ -282,10 +282,10 @@ function BarRow({
 
       {/* Values */}
       <div className="text-right shrink-0 w-[72px]">
-        <div className={`text-[11px] font-bold font-mono leading-tight ${signCls(item.egrPct)}`}>
+        <div className={`text-[11px] font-bold tabular-nums leading-tight ${signCls(item.egrPct)}`}>
           {item.egrPctStr}
         </div>
-        <div className="text-[9px] text-warm-muted font-mono leading-tight">{item.changePct}</div>
+        <div className="text-[9px] text-warm-muted tabular-nums leading-tight">{item.changePct}</div>
       </div>
 
       {/* Drill arrow */}
@@ -373,13 +373,13 @@ export default function WorldModelContributionChart({ tree }: Props) {
     <div className="flex flex-col gap-5">
 
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="bg-gradient-to-br from-brand-indigo to-brand-indigo/75 rounded-2xl px-5 py-4 text-white shadow-md">
-        <div className="text-[10px] font-bold uppercase tracking-widest opacity-60 mb-1">
+      <div className="bg-gradient-to-br from-brand-indigo to-brand-indigo/75 rounded-[12px] px-5 py-4 text-white shadow-md">
+        <div className="text-[11.5px] font-semibold   opacity-60 mb-1">
           How We Achieved
         </div>
         <div className="flex items-end gap-4 flex-wrap mb-3">
           <div>
-            <span className="text-[30px] font-black leading-none">{tree.final_egr_pct}</span>
+            <span className="text-[30px] font-bold leading-none">{tree.final_egr_pct}</span>
             <span className="text-[14px] ml-1.5 opacity-50">EGR</span>
           </div>
           <div className="pb-0.5 text-[12px] opacity-50">target was {tree.target_egr_pct}</div>
@@ -444,7 +444,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
             </React.Fragment>
           ))}
 
-          <span className="ml-auto text-[9px] text-warm-muted uppercase tracking-wider font-semibold">
+          <span className="ml-auto text-[11.5px] text-warm-muted   font-semibold">
             {levelLabel}
           </span>
         </div>
@@ -491,7 +491,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
           {items.length > 1 && (
             <div className="mt-2 flex items-center gap-3 px-3 py-2.5 rounded-lg bg-brand-indigo/4 border border-brand-indigo/12">
               <div className="w-28 shrink-0 text-[10px] font-bold text-brand-indigo">Net total</div>
-              <div className="flex-1 flex items-center gap-3 text-[10px] font-mono">
+              <div className="flex-1 flex items-center gap-3 text-[10px] tabular-nums">
                 {positiveSum > 0 && (
                   <span className="text-green-600 font-bold">
                     +{fmtN(positiveSum)}% drivers
@@ -503,7 +503,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
                   </span>
                 )}
               </div>
-              <div className={`text-right shrink-0 w-[72px] text-[12px] font-black font-mono ${signCls(netSum)}`}>
+              <div className={`text-right shrink-0 w-[72px] text-[12px] font-bold tabular-nums ${signCls(netSum)}`}>
                 {netSum >= 0 ? '+' : ''}{fmtN(netSum)}%
               </div>
               <div className="w-3.5 shrink-0" />
@@ -533,7 +533,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
               const barW = (pct / Math.max(...tree.relationships.top_growth_drivers.slice(0, 8).map(x => parseP(x.egr_contribution_pct)), 0.01)) * 100;
               return (
                 <div key={i} className="flex items-center gap-3 py-1.5 px-2 rounded-lg hover:bg-warm-bg/40 transition-colors">
-                  <span className="text-[9px] font-bold text-warm-muted/50 w-4 shrink-0 font-mono">#{i + 1}</span>
+                  <span className="text-[9px] font-bold text-warm-muted/50 w-4 shrink-0 tabular-nums">#{i + 1}</span>
                   <div className="flex-1 min-w-0">
                     <div className="text-[11px] font-semibold text-warm-text truncate">{d.label}</div>
                     <div className="mt-1 h-1.5 rounded-full bg-warm-border/20">
@@ -544,8 +544,8 @@ export default function WorldModelContributionChart({ tree }: Props) {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[10px] font-bold font-mono text-green-600">{d.egr_contribution_pct}</div>
-                    <div className="text-[9px] text-warm-muted font-mono">{d.change_pct}</div>
+                    <div className="text-[10px] font-bold tabular-nums text-green-600">{d.egr_contribution_pct}</div>
+                    <div className="text-[9px] text-warm-muted tabular-nums">{d.change_pct}</div>
                   </div>
                 </div>
               );
@@ -575,7 +575,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
               const barW = (pct / Math.max(...tree.relationships.top_laggards.slice(0, 5).map(x => Math.abs(parseP(x.egr_contribution_pct))), 0.01)) * 100;
               return (
                 <div key={i} className="flex items-center gap-3 py-1.5 px-2 rounded-lg hover:bg-red-50/40 transition-colors">
-                  <span className="text-[9px] font-bold text-warm-muted/50 w-4 shrink-0 font-mono">#{i + 1}</span>
+                  <span className="text-[9px] font-bold text-warm-muted/50 w-4 shrink-0 tabular-nums">#{i + 1}</span>
                   <div className="flex-1 min-w-0">
                     <div className="text-[11px] font-semibold text-warm-text truncate">{l.label}</div>
                     <div className="mt-1 h-1.5 rounded-full bg-warm-border/20">
@@ -586,8 +586,8 @@ export default function WorldModelContributionChart({ tree }: Props) {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[10px] font-bold font-mono text-red-500">{l.egr_contribution_pct}</div>
-                    <div className="text-[9px] text-warm-muted font-mono">{l.change_pct}</div>
+                    <div className="text-[10px] font-bold tabular-nums text-red-500">{l.egr_contribution_pct}</div>
+                    <div className="text-[9px] text-warm-muted tabular-nums">{l.change_pct}</div>
                   </div>
                 </div>
               );

@@ -93,7 +93,7 @@ export default function ForgotPasswordPage() {
         {!successfulCreation ? (
           <form onSubmit={requestPasswordReset} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Email Address
               </label>
               <input
@@ -102,14 +102,14 @@ export default function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="robert@company.com"
-                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading || !isLoaded}
-              className="w-full py-2.5 mt-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full py-2.5 mt-2 rounded-xl bg-[#0E6BD8] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
               Send Reset Code
@@ -118,7 +118,7 @@ export default function ForgotPasswordPage() {
         ) : (
           <form onSubmit={resetPassword} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Reset Code
               </label>
               <input
@@ -127,12 +127,12 @@ export default function ForgotPasswordPage() {
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="123456"
-                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-mono tracking-widest"
+                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-mono tracking-widest"
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 New Password
               </label>
               <div className="relative">
@@ -142,7 +142,7 @@ export default function ForgotPasswordPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
                 />
                 <button
                   type="button"
@@ -157,7 +157,7 @@ export default function ForgotPasswordPage() {
             <button
               type="submit"
               disabled={loading || !isLoaded}
-              className="w-full py-2.5 mt-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full py-2.5 mt-2 rounded-xl bg-[#0E6BD8] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
               Update Password &amp; Sign In

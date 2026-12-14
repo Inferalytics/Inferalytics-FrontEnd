@@ -199,7 +199,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       return (
         <div
           key={`code-${bIdx}`}
-          className="my-2.5 rounded-xl border border-warm-border bg-[#FAF9F7] overflow-hidden shadow-2xs select-text"
+          className="my-2.5 rounded-xl border border-warm-border bg-[#F8FAFD] overflow-hidden shadow-2xs select-text"
         >
           {block.language && block.language !== 'text' && block.language !== 'diagram' && (
             <div className="px-3 py-1 bg-warm-bg/70 border-b border-warm-border/50 text-[9.5px] font-mono font-bold text-warm-muted uppercase">
@@ -282,7 +282,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         >
           <table className="w-full text-left border-collapse text-[11px] font-sans">
             <thead>
-              <tr className="bg-[#FAF9F7] border-b border-warm-border text-[10px] font-mono uppercase text-warm-text font-bold">
+              <tr className="bg-[#F8FAFD] border-b border-warm-border text-[10px] font-mono uppercase text-warm-text font-bold">
                 {block.headers.map((h, hIdx) => (
                   <th key={hIdx} className={`py-2 px-2.5 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>
                     {processInline(h)}
@@ -292,7 +292,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
             </thead>
             <tbody className="divide-y divide-warm-border/30">
               {block.rows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-[#FFF2EE]/25 transition-colors">
+                <tr key={rIdx} className="hover:bg-[#EAF2FE]/25 transition-colors">
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
@@ -301,11 +301,11 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
                       }`}
                     >
                       {cell.includes('✓') ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-[#2C6E25]">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#0F7F4B]">
                           {processInline(cell)}
                         </span>
                       ) : cell.startsWith('+') ? (
-                        <span className="font-bold text-[#2C6E25]">{processInline(cell)}</span>
+                        <span className="font-bold text-[#0F7F4B]">{processInline(cell)}</span>
                       ) : (
                         processInline(cell)
                       )}
@@ -757,7 +757,7 @@ export default function RightPanel() {
               optimisationResult: null,
               scenarios: []
             });
-            const res = await api.uploadFile(file);
+            const res = await api.uploadFile(file, useStore.getState().activeBatchId);
             addMessage({
               role: 'ai',
               content: `File **${res.data.file_name}** uploaded successfully! Parsed ${res.data.row_count} rows and ${res.data.column_count} columns in batch \`${res.data.batch_id.slice(0, 8)}...\`.`,

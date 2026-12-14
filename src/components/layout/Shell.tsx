@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { useStore } from '../../store/useStore';
-import Header from './Header';
+import TopBar from './TopBar';
+import ViewRail, { VIEW_OF_TAB, VIEWS } from './ViewRail';
+import StatusPill from './StatusPill';
+import { useUi } from '../../store/useUi';
+import { MessageSquare } from 'lucide-react';
 import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
 import api from '../../api';
@@ -74,6 +78,16 @@ export default function Shell() {
     })();
   }, [activeBatchId, searchParams, setActiveBatch]);
 
+  // The server keeps its own "active batch" that several endpoints read (scenario list,
+  // forecasts, data retrieval). Opening a workspace from a link or a second tab leaves it
+  // pointing elsewhere, so tell the server which workspace is open whenever that changes.
+  const serverBatch = useRef<string | null>(null);
+  useEffect(() => {
+    if (!batchChecked || !activeBatchId || serverBatch.current === activeBatchId) return;
+    serverBatch.current = activeBatchId;
+    api.switchBatch(activeBatchId).catch(() => { serverBatch.current = null; });
+  }, [activeBatchId, batchChecked]);
+
   // Keep URL query param synced whenever activeBatchId changes
   useEffect(() => {
     if (batchChecked && activeBatchId && searchParams.get('batch') !== activeBatchId) {
@@ -117,6 +131,23 @@ export default function Shell() {
     handleCheckMobile();
   }, [tab, subtab, setLeftSidebarOpen]);
 
+  // Keyboard: Ctrl/Cmd + . toggles the conversation, F toggles focus mode
+  const { busy, focus, setFocus } = useUi();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key === '.') { e.preventDefault(); setLeftSidebarOpen(!useStore.getState().leftSidebarOpen); }
+      else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'f' || e.key === 'F')) setFocus(!useUi.getState().focus);
+      else if (e.key === 'Escape' && useUi.getState().focus && !typing) setFocus(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setLeftSidebarOpen, setFocus]);
+
+  const viewId = VIEW_OF_TAB[tab ?? 'conversation'] ?? 'table';
+  const view = VIEWS.find(v => v.id === viewId);
+
   // ── Conditional renders (after all hooks) ──
   if (shouldRedirect) {
     return <Navigate to="/batch-select" replace />;
@@ -124,29 +155,51 @@ export default function Shell() {
 
   if (!batchChecked) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-warm-gradient">
-        <div className="animate-spin h-8 w-8 border-2 border-brand-indigo border-t-transparent rounded-full" />
+      <div className="flex items-center justify-center h-screen w-screen bg-page">
+        <span className="v-spin" style={{ width: 28, height: 28, borderWidth: 3 }} />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-screen w-full overflow-x-hidden overflow-y-hidden bg-warm-gradient select-none">
-      {/* Header */}
-      <Header />
+    <div className="flex flex-col h-screen w-full overflow-hidden bg-page">
+      {!focus && <TopBar />}
 
-      {/* Content Columns: Inferalytics Advisor ALWAYS on the LEFT, Workspace in Center */}
       <div className="flex flex-1 w-full min-h-0 overflow-hidden relative">
-        {/* Backdrop for Left Sidebar on mobile */}
-        {leftSidebarOpen && (
-          <div
-            onClick={() => setLeftSidebarOpen(false)}
-            className="fixed inset-0 bg-[#2C2B29]/20 backdrop-blur-[1px] z-30 lg:hidden"
-          />
+        {leftSidebarOpen && !focus && (
+          <div onClick={() => setLeftSidebarOpen(false)} className="fixed inset-0 bg-ink/20 backdrop-blur-[1px] z-30 lg:hidden" />
         )}
 
-        <LeftPanel />
-        <CenterPanel />
+        {!focus && <LeftPanel />}
+
+        <main className="flex-1 min-w-0 flex flex-col sm:flex-row gap-2 sm:gap-2.5 p-2 sm:p-3">
+          {!leftSidebarOpen && !focus && (
+            <nav className="hidden lg:flex flex-col w-[64px] shrink-0 pt-[44px]" aria-label="Conversation">
+              <div className="v-rail">
+                <button className="v-ri" onClick={() => setLeftSidebarOpen(true)} title="Show conversation (Ctrl+.)" data-testid="chat-open">
+                  <span className="ic"><MessageSquare />{busy && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky" />}</span>
+                  <span className="l">Chat</span>
+                </button>
+              </div>
+            </nav>
+          )}
+
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {!focus && (
+              <div className="h-11 shrink-0 flex items-center gap-2 pb-2">
+                <StatusPill busy={busy} />
+                {view && <span className="hidden md:inline text-[13px] text-faint truncate">{view.label} · {view.hint}</span>}
+              </div>
+            )}
+            <div className="flex-1 min-h-0 v-sheet overflow-hidden flex flex-col" style={{ containerType: 'inline-size' }}>
+              <CenterPanel />
+            </div>
+          </div>
+
+          <div className={focus ? '' : 'sm:pt-[44px]'}>
+            <ViewRail focus={focus} onFocus={() => setFocus(!focus)} />
+          </div>
+        </main>
       </div>
     </div>
   );

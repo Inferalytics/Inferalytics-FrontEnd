@@ -16,12 +16,12 @@ export const STATUS_LABEL: Record<DesignCellStatus, string> = {
 
 /** Cell styling per status (legend swatches use the same classes). */
 export const STATUS_CELL_CLASS: Record<DesignCellStatus, string> = {
-  estimated: 'text-[#8A5A1C] italic bg-[#FFF7EC]',
-  interpolated: 'text-[#3B5E8C] italic bg-[#EEF3FA]',
-  user: 'text-[#2F5D2A] font-semibold bg-[#EFF4ED]',
-  web: 'text-[#1E40AF] bg-[#EBF3FF]',
-  file: 'text-[#0F766E] bg-[#ECFDF5]',
-  derived: 'text-[#6B655F] bg-[#F4F2EE]',
+  estimated: 'text-[#B25E00] italic bg-[#FFF6E3]',
+  interpolated: 'text-[#2A62B8] italic bg-[#F1F6FE]',
+  user: 'text-[#172C8A] font-semibold bg-[#EEF1FB]',
+  web: 'text-[#1C8FC4] bg-[#E8F6FC]',
+  file: 'text-[#0F7B55] bg-[#E9F7F0]',
+  derived: 'text-[#0D1640] font-semibold bg-[#F8FAFD]',
 };
 
 /** Rows grouped in display order (groups appear in the order of their first row). */
@@ -89,3 +89,8 @@ export function designToCsv(design: DatasetDesign): string {
   });
   return [header, ...rows].map(r => r.map(csvField).join(',')).join('\n');
 }
+
+/** Legend swatch border per status, so pale fills stay visible. */
+export const STATUS_SWATCH_BORDER: Record<DesignCellStatus, string> = {
+  estimated: '#E2B45F', interpolated: '#A9C4EC', user: '#9AA8D8', web: '#8FCBE6', file: '#8BCDAF', derived: '#DCE3F0',
+};

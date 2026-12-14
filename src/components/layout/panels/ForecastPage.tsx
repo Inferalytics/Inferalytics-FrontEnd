@@ -10,10 +10,11 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../../store/useStore';
 import { getForecastPageCache, setForecastPageCache } from '../../../store/useStore';
-import type { ForecastScenariosResponse, ForecastScenarioResult, ScenarioCompareResponse } from '../../../types/api';
+import type { HistoricalValues, ForecastScenariosResponse, ForecastScenarioResult, ScenarioCompareResponse } from '../../../types/api';
 import api from '../../../api';
+import { PREFILL_COMPOSER_EVENT } from '../TopBar';
 
-const ORANGE = '#FF5A1F';
+const ORANGE = '#0E6BD8';
 const GREY   = '#B8B3AB';
 const GOLD   = '#D4A017';
 const SILVER = '#8C8C8C';
@@ -21,21 +22,43 @@ const BRONZE = '#A0522D';
 
 const SCENARIO_COLORS: Record<string, string> = {
   'Base Case':    ORANGE,
-  'Conservative': '#22C55E',
-  'Aggressive':   '#3B82F6',
+  'Conservative': '#0E9F8E',
+  'Aggressive':   '#7B55D6',
 };
 
 // Badge class by label
 function scenarioBadgeStyle(label: string | undefined | null): string {
-  if (label === 'Base Case')    return 'bg-orange-50 text-orange-600 border-orange-200';
-  if (label === 'Conservative') return 'bg-green-50 text-green-600 border-green-200';
-  if (label === 'Aggressive')   return 'bg-blue-50 text-blue-600 border-blue-200';
+  if (label === 'Base Case')    return 'bg-[#EAF2FE] text-[#0E6BD8] border-[#C9DCF7]';
+  if (label === 'Conservative') return 'bg-[#E6F6F4] text-[#0B7D70] border-[#B5E3DD]';
+  if (label === 'Aggressive')   return 'bg-[#F1ECFB] text-[#6342BD] border-[#D6C9F2]';
   return 'bg-warm-bg text-warm-muted border-warm-border';
 }
 
 // Dot color by label (for chart legend)
 function scenarioColor(label: string | undefined | null): string {
   return SCENARIO_COLORS[label ?? ''] ?? ORANGE;
+}
+
+/**
+ * History as { start_period, end_period, values[] } with one total per period.
+ * The current backend sends every uploaded cell row by row (rows × periods) and the
+ * range in metadata.data_range, so the cells are summed per period.
+ */
+function normaliseHistory(data: ForecastScenariosResponse): HistoricalValues | null {
+  const h = data.historical_values;
+  if (!h) return null;
+  if (!Array.isArray(h)) return h;
+  const range = data.metadata?.data_range;
+  if (!range?.start_time || !range?.end_time) return null;
+  const periods = generateQuarterlyPeriods(range.start_time, range.end_time);
+  const n = periods.length;
+  if (!n || h.length % n !== 0) return null;
+  const totals = periods.map((_, i) => {
+    let sum = 0;
+    for (let r = 0; r < h.length / n; r++) sum += Number(h[r * n + i]) || 0;
+    return Math.round(sum * 1000) / 1000;
+  });
+  return { start_period: range.start_time, end_period: range.end_time, values: totals };
 }
 
 // Generate quarterly period labels
@@ -71,7 +94,7 @@ function ForecastTooltip({ active, payload, label }: any) {
       {histEntry?.value != null && (
         <div className="flex items-center justify-between gap-3 mb-0.5">
           <span className="text-warm-muted">Historical</span>
-          <span className="font-mono font-bold" style={{ color: '#6B6560' }}>
+          <span className="tabular-nums font-bold" style={{ color: '#4A5677' }}>
             {Number(histEntry.value).toLocaleString()}
           </span>
         </div>
@@ -79,7 +102,7 @@ function ForecastTooltip({ active, payload, label }: any) {
       {foreEntries.map((e: any) => (
         <div key={e.dataKey} className="flex items-center justify-between gap-3">
           <span style={{ color: e.color }}>{e.name}</span>
-          <span className="font-mono font-bold" style={{ color: e.color }}>
+          <span className="tabular-nums font-bold" style={{ color: e.color }}>
             {Number(e.value).toLocaleString()}
           </span>
         </div>
@@ -93,10 +116,10 @@ function ForecastRunningState() {
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] gap-5 text-center">
       <div className="relative h-16 w-16">
-        <div className="absolute inset-0 rounded-2xl bg-brand-indigo/10 flex items-center justify-center">
+        <div className="absolute inset-0 rounded-[12px] bg-brand-indigo/10 flex items-center justify-center">
           <Activity className="h-8 w-8 text-brand-indigo" />
         </div>
-        <div className="absolute -inset-1 rounded-2xl border-2 border-brand-indigo/30 animate-ping" />
+        <div className="absolute -inset-1 rounded-[12px] border-2 border-brand-indigo/30 animate-ping" />
       </div>
       <div>
         <h2 className="text-[18px] font-bold text-warm-text mb-1">Running Holt-Winters Forecast…</h2>
@@ -119,22 +142,17 @@ function ForecastRunningState() {
 
 // ── Empty state ───────────────────────────────────────────────────────────────
 function EmptyState() {
+  const ask = (q: string) => window.dispatchEvent(new CustomEvent(PREFILL_COMPOSER_EVENT, { detail: q }));
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center">
-      <div className="h-14 w-14 rounded-2xl bg-brand-indigo/10 flex items-center justify-center">
-        <Activity className="h-7 w-7 text-brand-indigo/40" />
-      </div>
-      <div>
-        <h2 className="text-[18px] font-bold text-warm-text mb-1">No Forecast Results Yet</h2>
-        <p className="text-[13px] text-warm-muted max-w-sm leading-relaxed">
-          Ask the AI to predict a future period — e.g. <em>"forecast Q1_2025"</em> or{' '}
-          <em>"run all three scenarios for Q1_2025"</em>. Holt-Winters will project your
-          aggregated time series forward with Conservative, Base Case, and Aggressive trend modes.
-        </p>
-      </div>
-      <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-indigo/5 border border-brand-indigo/15 text-[12px] text-brand-indigo font-medium">
-        <TrendingUp className="h-4 w-4" />
-        Ask for a forecast in the conversation
+    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-2 text-center" data-testid="forecast-empty">
+      <div className="w-12 h-12 rounded-xl bg-tint text-btn grid place-items-center mb-1"><Activity className="h-6 w-6" /></div>
+      <div className="text-[17px] font-semibold text-ink">No forecast yet</div>
+      <p className="text-[13.5px] text-ink-muted max-w-md">
+        Ask for a future period in the conversation. The forecast projects your history forward three ways: cautious, expected and strong.
+      </p>
+      <div className="flex gap-2 flex-wrap justify-center mt-2">
+        <button className="v-btn primary sm" onClick={() => ask('Forecast the next period')}><TrendingUp />Ask for a forecast</button>
+        <button className="v-btn sec sm" onClick={() => ask('Run all three forecast scenarios for the next period')}>Compare all three</button>
       </div>
     </div>
   );
@@ -162,19 +180,19 @@ function RangeBar({ conservative, baseCase, aggressive }: {
   const basePct = Math.round(((baseCase - min) / range) * 100);
   return (
     <div className="flex flex-col gap-2 w-full">
-      <div className="flex items-center justify-between text-[10.5px] font-mono">
-        <span className="font-bold text-green-600">{conservative.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+      <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+        <span className="font-bold text-[#0B7D70]">{conservative.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
         <span className="font-bold" style={{ color: ORANGE }}>{baseCase.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-        <span className="font-bold text-blue-600">{aggressive.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+        <span className="font-bold text-[#6342BD]">{aggressive.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
       </div>
-      <div className="relative h-3 rounded-full overflow-hidden" style={{ background: 'linear-gradient(to right, #22C55E40, #FF5A1F30, #3B82F640)' }}>
+      <div className="relative h-3 rounded-full overflow-hidden" style={{ background: 'linear-gradient(to right, #0E9F8E40, #0E6BD830, #7B55D640)' }}>
         <div className="absolute top-0 bottom-0 w-1.5 rounded-full -translate-x-1/2 shadow"
           style={{ left: `${basePct}%`, backgroundColor: ORANGE }} />
       </div>
       <div className="flex items-center justify-between text-[9px] text-warm-muted">
-        <span className="text-green-600 font-semibold">↙ Conservative</span>
+        <span className="text-[#0B7D70] font-semibold">↙ Conservative</span>
         <span style={{ color: ORANGE }} className="font-semibold">● Base Case</span>
-        <span className="text-blue-600 font-semibold">Aggressive ↗</span>
+        <span className="text-[#6342BD] font-semibold">Aggressive ↗</span>
       </div>
     </div>
   );
@@ -252,16 +270,13 @@ function CompareView() {
     setLoading(true);
     const withTimeout = <T,>(p: Promise<T>, ms = 8000): Promise<T> =>
       Promise.race([p, new Promise<T>((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
-    const [compareResult, foreResult] = await Promise.allSettled([
-      withTimeout(api.getScenarioCompare()),
+    // /optimization/scenarios/compare now compares two optimisation scenarios (?a=&b=),
+    // so the forecast ranking is built from the forecast scenarios themselves
+    const [foreResult] = await Promise.allSettled([
       withTimeout(api.getForecastScenarios()),
     ]);
 
-    if (compareResult.status === 'fulfilled' &&
-        compareResult.value.success &&
-        compareResult.value.scenarios?.length > 0) {
-      setScenarioCompare(compareResult.value);
-    } else if (foreResult.status === 'fulfilled' &&
+    if (foreResult.status === 'fulfilled' &&
                foreResult.value.has_results &&
                foreResult.value.scenarios?.length > 0) {
       setScenarioCompare(buildCompareFromScenarios(foreResult.value.scenarios));
@@ -288,7 +303,7 @@ function CompareView() {
   if (!data?.success || !data.scenarios?.length) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center">
-        <div className="h-14 w-14 rounded-2xl bg-brand-indigo/10 flex items-center justify-center">
+        <div className="h-14 w-14 rounded-[12px] bg-brand-indigo/10 flex items-center justify-center">
           <GitCompare className="h-7 w-7 text-brand-indigo/40" />
         </div>
         <div>
@@ -341,12 +356,12 @@ function CompareView() {
       </div>
 
       {/* Best scenario banner */}
-      <div className="bg-white rounded-2xl border shadow-sm p-4 flex flex-wrap items-center gap-4"
+      <div className="bg-white rounded-[12px] border shadow-sm p-4 flex flex-wrap items-center gap-4"
         style={{ borderColor: `${scenarioColor(best.scenario_label)}44` }}>
         <div className="flex items-center gap-3">
           <Trophy className="h-5 w-5 shrink-0" style={{ color: GOLD }} />
           <div>
-            <div className="text-[10px] font-bold text-warm-muted uppercase tracking-wide">
+            <div className="text-[11.5px] font-semibold text-warm-muted  ">
               {multi_period ? 'Strongest Growth' : 'Highest Forecasted Value'}
             </div>
             <div className="flex items-center gap-2 mt-0.5">
@@ -361,16 +376,16 @@ function CompareView() {
         </div>
         <div className="flex items-center gap-4 ml-auto flex-wrap">
           {best.target_period && (
-            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full text-white"
+            <span className="text-[11px] tabular-nums font-bold px-2.5 py-1 rounded-full text-white"
               style={{ backgroundColor: scenarioColor(best.scenario_label) }}>
               {best.target_period}
             </span>
           )}
-          <span className="text-[15px] font-bold font-mono" style={{ color: scenarioColor(best.scenario_label) }}>
+          <span className="text-[15px] font-bold tabular-nums" style={{ color: scenarioColor(best.scenario_label) }}>
             {best.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
           </span>
           {best.predicted_growth_rate_percentage && (
-            <span className="text-[13px] font-bold" style={{ color: '#5E7D55' }}>
+            <span className="text-[13px] font-bold" style={{ color: '#0F7B55' }}>
               {best.predicted_growth_rate_percentage} YoY
             </span>
           )}
@@ -379,8 +394,8 @@ function CompareView() {
 
       {/* Range bar (same-period only) */}
       {hasRange && (
-        <div className="bg-white rounded-2xl border border-warm-border shadow-sm p-5">
-          <div className="text-[11px] font-bold text-warm-muted uppercase tracking-wide mb-3">Forecast Range</div>
+        <div className="bg-white rounded-[12px] border border-warm-border shadow-sm p-5">
+          <div className="text-[11px] font-semibold text-warm-muted   mb-3">Forecast Range</div>
           <RangeBar
             conservative={cons.forecasted_value}
             baseCase={base.forecasted_value}
@@ -398,28 +413,28 @@ function CompareView() {
       )}
 
       {/* Ranked table */}
-      <div className="bg-white rounded-2xl border border-warm-border shadow-sm overflow-hidden">
+      <div className="bg-white rounded-[12px] border border-warm-border shadow-sm overflow-hidden">
         <div className="px-5 py-3 border-b border-warm-border/60">
           <span className="text-[13px] font-bold text-warm-text">Ranked Scenarios</span>
         </div>
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-warm-border/50 bg-warm-bg/40">
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Rank</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Rank</th>
               {multi_period ? (
                 <>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Period</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Forecasted Value</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Growth Rate</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">vs Comparison</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Comparison Value</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Period</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Forecasted Value</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Growth Rate</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">vs Comparison</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Comparison Value</th>
                 </>
               ) : (
                 <>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Scenario</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Forecasted Value</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Growth Rate</th>
-                  <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Status</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Scenario</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Forecasted Value</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Growth Rate</th>
+                  <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Status</th>
                 </>
               )}
             </tr>
@@ -435,16 +450,16 @@ function CompareView() {
                   <td className="px-5 py-2.5"><RankBadge rank={s.rank} /></td>
                   {multi_period ? (
                     <>
-                      <td className="px-5 py-2.5 font-mono font-bold text-[12px] text-warm-text">{s.target_period}</td>
-                      <td className="px-5 py-2.5 font-mono font-bold text-[13px]" style={{ color }}>
+                      <td className="px-5 py-2.5 tabular-nums font-bold text-[12px] text-warm-text">{s.target_period}</td>
+                      <td className="px-5 py-2.5 tabular-nums font-bold text-[13px]" style={{ color }}>
                         {s.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       </td>
                       <td className="px-5 py-2.5">
-                        {growth ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#5E7D55' : '#DC2626' }}>{growth}</span>
+                        {growth ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#0F7B55' : '#DC2626' }}>{growth}</span>
                           : <span className="text-warm-muted text-[11px]">—</span>}
                       </td>
-                      <td className="px-5 py-2.5 font-mono text-[11.5px] text-warm-muted">{s.comparison_period || '—'}</td>
-                      <td className="px-5 py-2.5 font-mono text-[11.5px] text-warm-text">
+                      <td className="px-5 py-2.5 tabular-nums text-[11.5px] text-warm-muted">{s.comparison_period || '—'}</td>
+                      <td className="px-5 py-2.5 tabular-nums text-[11.5px] text-warm-text">
                         {s.comparison_value != null ? s.comparison_value.toLocaleString() : '—'}
                       </td>
                     </>
@@ -455,15 +470,15 @@ function CompareView() {
                           {s.scenario_label || `Scenario ${s.scenario_number}`}
                         </span>
                       </td>
-                      <td className="px-5 py-2.5 font-mono font-bold text-[13px]" style={{ color }}>
+                      <td className="px-5 py-2.5 tabular-nums font-bold text-[13px]" style={{ color }}>
                         {s.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       </td>
                       <td className="px-5 py-2.5">
-                        {growth ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#5E7D55' : '#DC2626' }}>{growth}</span>
+                        {growth ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#0F7B55' : '#DC2626' }}>{growth}</span>
                           : <span className="text-warm-muted text-[11px]">—</span>}
                       </td>
                       <td className="px-5 py-2.5">
-                        <span className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color: '#5E7D55' }}>
+                        <span className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color: '#0F7B55' }}>
                           <CheckCircle2 className="h-3 w-3" /> Saved
                         </span>
                       </td>
@@ -478,7 +493,7 @@ function CompareView() {
 
       {/* Recommendation */}
       {recommendation && (
-        <div className="bg-white rounded-2xl border border-warm-border shadow-sm p-4 flex items-start gap-3">
+        <div className="bg-white rounded-[12px] border border-warm-border shadow-sm p-4 flex items-start gap-3">
           <Zap className="h-4 w-4 shrink-0 mt-0.5 text-brand-indigo/60" />
           <p className="text-[12px] text-warm-text leading-relaxed">{recommendation}</p>
         </div>
@@ -511,8 +526,8 @@ function ForecastResultsView() {
         setLatestForecast({
           batch_id: activeBatchId ?? '',
           data_range: {
-            start_time: res.historical_values?.start_period ?? '',
-            end_time:   res.historical_values?.end_period   ?? '',
+            start_time: normaliseHistory(res)?.start_period ?? '',
+            end_time:   normaliseHistory(res)?.end_period   ?? '',
           },
           target_time: lf.target_period,
           forecasted_value: lf.forecasted_value,
@@ -569,8 +584,9 @@ function ForecastResultsView() {
   const allScenarios = data.scenarios;
   const meta      = data.metadata;
   // data_range now comes from historical_values object; keep as fallback for legacy responses
-  const dataRange = data.historical_values
-    ? { start_time: data.historical_values.start_period, end_time: data.historical_values.end_period }
+  const history = normaliseHistory(data);
+  const dataRange = history
+    ? { start_time: history.start_period, end_time: history.end_period }
     : null;
 
   // Detect same-period mode (all scenarios target the same period, multiple scenarios)
@@ -615,7 +631,7 @@ function ForecastResultsView() {
   const isPositiveGrowth = !latestGrowth.startsWith('-');
 
   // ── Build chart data ───────────────────────────────────────────────────────
-  const histObj = data.historical_values;
+  const histObj = history;
   const histPeriods = histObj
     ? generateQuarterlyPeriods(histObj.start_period, histObj.end_period)
     : dataRange
@@ -701,12 +717,9 @@ function ForecastResultsView() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-brand-indigo/10 flex items-center justify-center shrink-0">
-            <Activity className="h-5 w-5 text-brand-indigo" />
-          </div>
           <div>
-            <h1 className="text-[20px] font-bold text-warm-text leading-tight">Forecast Results</h1>
-            <p className="text-[12px] text-warm-muted">
+            <div className="v-sec-h">Forecast results</div>
+            <p className="v-sec-s">
               Holt-Winters exponential smoothing · {displayScenarios.length} scenario{displayScenarios.length !== 1 ? 's' : ''}
               {isSamePeriod ? ` for ${uniqueForePeriods[0]}` : ` · ${uniqueForePeriods.length} period${uniqueForePeriods.length !== 1 ? 's' : ''}`}
             </p>
@@ -714,7 +727,7 @@ function ForecastResultsView() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {dataRange && (
-            <span className="flex items-center gap-1.5 text-[11px] font-mono text-brand-indigo px-3 py-1.5 rounded-full bg-brand-indigo/5 border border-brand-indigo/15">
+            <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-brand-indigo px-3 py-1.5 rounded-full bg-brand-indigo/5 border border-brand-indigo/15">
               <BarChart3 className="h-3 w-3" />
               {dataRange.start_time} → {dataRange.end_time}
             </span>
@@ -727,7 +740,7 @@ function ForecastResultsView() {
       </div>
 
       {/* Timeline chart */}
-      <div className="bg-white rounded-2xl border border-warm-border shadow-sm overflow-hidden">
+      <div className="bg-white rounded-[12px] border border-warm-border shadow-sm overflow-hidden">
         <div className="px-5 pt-4 flex items-center justify-between">
           <span className="text-[13px] font-bold text-warm-text">Timeline</span>
           <div className="flex items-center gap-5 text-[10.5px] text-warm-muted">
@@ -737,7 +750,7 @@ function ForecastResultsView() {
             </span>
             {isSamePeriod ? (
               <>
-                {([['Base Case', ORANGE, baseVal], ['Conservative', '#22C55E', consVal], ['Aggressive', '#3B82F6', aggrVal]] as [string, string, number | null][])
+                {([['Base Case', ORANGE, baseVal], ['Conservative', '#0E9F8E', consVal], ['Aggressive', '#7B55D6', aggrVal]] as [string, string, number | null][])
                   .filter(([,, val]) => val != null)
                   .map(([lbl, col]) => (
                     <span key={lbl} className="flex items-center gap-1.5">
@@ -768,9 +781,9 @@ function ForecastResultsView() {
                   <stop offset="95%" stopColor={ORANGE} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" vertical={false} />
-              <XAxis dataKey="period" tick={{ fontSize: 10, fill: '#9C9489' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 10, fill: '#9C9489' }} axisLine={false} tickLine={false}
+              <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" vertical={false} />
+              <XAxis dataKey="period" tick={{ fontSize: 10, fill: '#6F7A97' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+              <YAxis tick={{ fontSize: 10, fill: '#6F7A97' }} axisLine={false} tickLine={false}
                 tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : String(v)} width={42} />
               <Tooltip content={<ForecastTooltip />} />
 
@@ -798,13 +811,13 @@ function ForecastResultsView() {
                     dot={{ r: 6, fill: '#FFFFFF', stroke: ORANGE, strokeWidth: 2.5 }}
                     activeDot={{ r: 7, fill: '#FFFFFF', stroke: ORANGE, strokeWidth: 3 }}
                     connectNulls isAnimationActive={false} />
-                  <Line dataKey="fore_cons" stroke="#22C55E" strokeWidth={2} name="Conservative"
-                    dot={{ r: 6, fill: '#FFFFFF', stroke: '#22C55E', strokeWidth: 2.5 }}
-                    activeDot={{ r: 7, fill: '#FFFFFF', stroke: '#22C55E', strokeWidth: 3 }}
+                  <Line dataKey="fore_cons" stroke="#0E9F8E" strokeWidth={2} name="Conservative"
+                    dot={{ r: 6, fill: '#FFFFFF', stroke: '#0E9F8E', strokeWidth: 2.5 }}
+                    activeDot={{ r: 7, fill: '#FFFFFF', stroke: '#0E9F8E', strokeWidth: 3 }}
                     connectNulls isAnimationActive={false} />
-                  <Line dataKey="fore_aggr" stroke="#3B82F6" strokeWidth={2} name="Aggressive"
-                    dot={{ r: 6, fill: '#FFFFFF', stroke: '#3B82F6', strokeWidth: 2.5 }}
-                    activeDot={{ r: 7, fill: '#FFFFFF', stroke: '#3B82F6', strokeWidth: 3 }}
+                  <Line dataKey="fore_aggr" stroke="#7B55D6" strokeWidth={2} name="Aggressive"
+                    dot={{ r: 6, fill: '#FFFFFF', stroke: '#7B55D6', strokeWidth: 2.5 }}
+                    activeDot={{ r: 7, fill: '#FFFFFF', stroke: '#7B55D6', strokeWidth: 3 }}
                     connectNulls isAnimationActive={false} />
                 </>
               ) : (
@@ -820,9 +833,9 @@ function ForecastResultsView() {
 
         <div className="px-5 py-2 border-t border-warm-border/40 bg-warm-bg/30 flex items-center gap-6 text-[10.5px] text-warm-muted">
           {dataRange && (
-            <span>Historical: <strong className="text-warm-text font-mono">{dataRange.start_time} → {dataRange.end_time}</strong></span>
+            <span>Historical: <strong className="text-warm-text tabular-nums">{dataRange.start_time} → {dataRange.end_time}</strong></span>
           )}
-          <span>Forecast: <strong className="font-mono" style={{ color: ORANGE }}>
+          <span>Forecast: <strong className="tabular-nums" style={{ color: ORANGE }}>
             {forecastStartPeriod}{forecastEndPeriod !== forecastStartPeriod ? ` → ${forecastEndPeriod}` : ''}
           </strong></span>
         </div>
@@ -832,17 +845,17 @@ function ForecastResultsView() {
       <div className="grid grid-cols-3 gap-3">
 
         {/* Method & captures */}
-        <div className="bg-white rounded-2xl border border-warm-border shadow-sm p-4 flex flex-col gap-3">
+        <div className="bg-white rounded-[12px] border border-warm-border shadow-sm p-4 flex flex-col gap-3">
           <div>
-            <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wide">Method</span>
+            <span className="text-[11.5px] font-semibold text-warm-muted  ">Method</span>
             <div className="text-[15px] font-bold text-warm-text mt-0.5">{(meta as any)?.method ?? 'Holt-Winters'}</div>
             <div className="text-[10.5px] text-warm-muted">Exponential smoothing</div>
           </div>
           <div className="flex flex-col gap-1.5 border-t border-warm-border/40 pt-2.5">
-            <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wide mb-0.5">Captures</span>
+            <span className="text-[11.5px] font-semibold text-warm-muted   mb-0.5">Captures</span>
             {((meta as any)?.captures ?? ['Level', 'Trend', 'Seasonality']).map((cap: string) => (
               <span key={cap} className="flex items-center gap-1.5 text-[11px] text-warm-text">
-                <CheckCircle2 className="h-3 w-3 shrink-0" style={{ color: '#5E7D55' }} />
+                <CheckCircle2 className="h-3 w-3 shrink-0" style={{ color: '#0F7B55' }} />
                 {cap}
               </span>
             ))}
@@ -850,9 +863,9 @@ function ForecastResultsView() {
         </div>
 
         {/* Smoothing parameters */}
-        <div className="bg-white rounded-2xl border border-warm-border shadow-sm p-4 flex flex-col gap-3">
+        <div className="bg-white rounded-[12px] border border-warm-border shadow-sm p-4 flex flex-col gap-3">
           <div>
-            <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wide">Smoothing Parameters</span>
+            <span className="text-[11.5px] font-semibold text-warm-muted  ">Smoothing Parameters</span>
             <div className="text-[11px] text-warm-muted mt-0.5">Controls how fast the model adapts</div>
           </div>
           <div className="border-t border-warm-border/40 pt-2.5">
@@ -862,10 +875,10 @@ function ForecastResultsView() {
         </div>
 
         {/* Latest forecast card */}
-        <div className="bg-white rounded-2xl shadow-sm p-4 flex flex-col gap-3"
+        <div className="bg-white rounded-[12px] shadow-sm p-4 flex flex-col gap-3"
           style={{ border: `1.5px solid ${ORANGE}33` }}>
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wide">Latest Forecast</span>
+            <span className="text-[11.5px] font-semibold text-warm-muted  ">Latest Forecast</span>
             <span className="text-[9px] font-bold text-white px-2 py-0.5 rounded-full" style={{ backgroundColor: ORANGE }}>
               {latest.target_period}
             </span>
@@ -876,32 +889,32 @@ function ForecastResultsView() {
             <div className="flex flex-col gap-1.5">
               <div>
                 <div className="text-[10px] text-warm-muted mb-0.5">Base Case</div>
-                <div className="text-[24px] font-bold font-mono leading-none" style={{ color: ORANGE }}>
+                <div className="text-[24px] font-bold tabular-nums leading-none" style={{ color: ORANGE }}>
                   {latestBase.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </div>
                 {latestGrowth && (
                   <div className="flex items-center gap-1.5 mt-1 text-[11px] font-bold"
-                    style={{ color: isPositiveGrowth ? '#5E7D55' : '#DC2626' }}>
+                    style={{ color: isPositiveGrowth ? '#0F7B55' : '#DC2626' }}>
                     <TrendingUp className="h-3 w-3" />
                     {latestGrowth} YoY
                   </div>
                 )}
               </div>
               <div className="border-t border-warm-border/40 pt-2 flex items-center justify-between text-[10px] text-warm-muted">
-                <span className="text-green-600 font-mono font-bold">{latestCons.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                <span className="text-[#0B7D70] tabular-nums font-bold">{latestCons.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                 <span className="text-warm-muted">Conservative ← → Aggressive</span>
-                <span className="text-blue-600 font-mono font-bold">{latestAggr.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                <span className="text-[#6342BD] tabular-nums font-bold">{latestAggr.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
               </div>
             </div>
           ) : (
             // Single value display — prefer Base Case when available
             <div>
-              <div className="text-[28px] font-bold font-mono leading-none" style={{ color: ORANGE }}>
+              <div className="text-[28px] font-bold tabular-nums leading-none" style={{ color: ORANGE }}>
                 {(latestBase?.forecasted_value ?? latest.forecasted_value).toLocaleString(undefined, { maximumFractionDigits: 0 })}
               </div>
               {latestGrowth && (
                 <div className="flex items-center gap-1.5 mt-2 text-[12px] font-bold"
-                  style={{ color: isPositiveGrowth ? '#5E7D55' : '#DC2626' }}>
+                  style={{ color: isPositiveGrowth ? '#0F7B55' : '#DC2626' }}>
                   <TrendingUp className="h-3.5 w-3.5" />
                   {latestGrowth} YoY
                 </div>
@@ -909,7 +922,7 @@ function ForecastResultsView() {
               {displayScenarios[displayScenarios.length - 1]?.comparison_value != null && (
                 <div className="border-t border-warm-border/40 pt-2.5 mt-2 text-[10.5px] text-warm-muted flex items-center justify-between">
                   <span>Historical baseline</span>
-                  <span className="font-mono font-bold text-warm-text">
+                  <span className="tabular-nums font-bold text-warm-text">
                     {displayScenarios[displayScenarios.length - 1].comparison_value.toLocaleString()}
                   </span>
                 </div>
@@ -920,7 +933,7 @@ function ForecastResultsView() {
       </div>
 
       {/* Forecast periods table */}
-      <div className="bg-white rounded-2xl border border-warm-border shadow-sm overflow-hidden">
+      <div className="bg-white rounded-[12px] border border-warm-border shadow-sm overflow-hidden">
         <div className="px-5 py-3 border-b border-warm-border/60 flex items-center gap-2">
           <BarChart3 className="h-4 w-4 text-brand-indigo" />
           <span className="text-[13px] font-bold text-warm-text">Forecast Periods</span>
@@ -929,13 +942,13 @@ function ForecastResultsView() {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-warm-border/50 bg-warm-bg/40">
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Period</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Scenario</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Forecasted Value</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Growth Rate</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">vs Comparison Period</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Comparison Value</th>
-              <th className="px-5 py-2 text-[10px] font-bold text-warm-muted uppercase tracking-wide">Status</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Period</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Scenario</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Forecasted Value</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Growth Rate</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">vs Comparison Period</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Comparison Value</th>
+              <th className="px-5 py-2 text-[11.5px] font-semibold text-warm-muted  ">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -951,7 +964,7 @@ function ForecastResultsView() {
                   className="border-b border-warm-border/30 transition-colors hover:bg-warm-bg/40">
                   <td className="px-5 py-2.5">
                     {showPeriod && (
-                      <span className="font-mono font-bold text-[12px] text-warm-text">{s.target_period}</span>
+                      <span className="tabular-nums font-bold text-[12px] text-warm-text">{s.target_period}</span>
                     )}
                   </td>
                   <td className="px-5 py-2.5">
@@ -959,22 +972,22 @@ function ForecastResultsView() {
                       {s.scenario_label || `Scenario ${s.scenario_number}`}
                     </span>
                   </td>
-                  <td className="px-5 py-2.5 font-mono font-bold text-[13px]" style={{ color }}>
+                  <td className="px-5 py-2.5 tabular-nums font-bold text-[13px]" style={{ color }}>
                     {s.forecasted_value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                   </td>
                   <td className="px-5 py-2.5">
                     {growth
-                      ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#5E7D55' : '#DC2626' }}>{growth}</span>
+                      ? <span className="text-[11.5px] font-bold" style={{ color: isPos ? '#0F7B55' : '#DC2626' }}>{growth}</span>
                       : <span className="text-warm-muted text-[11px]">—</span>}
                   </td>
-                  <td className="px-5 py-2.5 font-mono text-[11.5px] text-warm-muted">{s.comparison_period ?? '—'}</td>
-                  <td className="px-5 py-2.5 font-mono text-[11.5px]">
+                  <td className="px-5 py-2.5 tabular-nums text-[11.5px] text-warm-muted">{s.comparison_period ?? '—'}</td>
+                  <td className="px-5 py-2.5 tabular-nums text-[11.5px]">
                     {s.comparison_value != null
                       ? <span className="text-warm-text">{s.comparison_value.toLocaleString()}</span>
                       : <span className="text-warm-muted">—</span>}
                   </td>
                   <td className="px-5 py-2.5">
-                    <span className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color: '#5E7D55' }}>
+                    <span className="flex items-center gap-1 text-[10.5px] font-semibold" style={{ color: '#0F7B55' }}>
                       <CheckCircle2 className="h-3 w-3" /> Saved
                     </span>
                   </td>
@@ -1018,22 +1031,15 @@ export default function ForecastPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Tab bar */}
-      <div className="flex items-center gap-1 bg-white rounded-2xl border border-warm-border shadow-sm p-1 w-fit">
-        <button onClick={() => setView('forecast')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-            view !== 'compare' ? 'bg-brand-indigo text-white shadow-sm' : 'text-warm-muted hover:text-warm-text'
-          }`}>
-          <Activity className="h-3.5 w-3.5" />
-          Forecast Results
-        </button>
-        <button onClick={() => setView('compare')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-bold transition-all cursor-pointer ${
-            view === 'compare' ? 'bg-brand-indigo text-white shadow-sm' : 'text-warm-muted hover:text-warm-text'
-          }`}>
-          <GitCompare className="h-3.5 w-3.5" />
-          Scenario Comparison
-        </button>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="v-h">Forecast</h2>
+          <div className="v-sec-s mt-0.5">Projections from your history, cautious to strong</div>
+        </div>
+        <div className="v-seg" role="group" aria-label="Forecast view">
+          <button aria-pressed={view !== 'compare'} onClick={() => setView('forecast')} data-testid="fc-results"><Activity />Results</button>
+          <button aria-pressed={view === 'compare'} onClick={() => setView('compare')} data-testid="fc-compare"><GitCompare />Compare</button>
+        </div>
       </div>
 
       {view === 'compare' ? <CompareView /> : <ForecastResultsView />}

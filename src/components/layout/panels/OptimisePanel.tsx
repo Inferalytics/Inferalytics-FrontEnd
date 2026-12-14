@@ -28,12 +28,12 @@ interface Connection {
 }
 
 const INITIAL_CONNECTIONS: Connection[] = [
-  { id: 'qtr-rev',    from: 'qtr',  to: 'rev',    color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true },
-  { id: 'rev-reg',    from: 'rev',  to: 'reg',    color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true },
-  { id: 'rev-cost',   from: 'rev',  to: 'cost',   color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true },
-  { id: 'prod-cost',  from: 'prod', to: 'cost',   color: '#C2BDB7', weight: 1.4, dashed: true,  isDefault: true },
-  { id: 'cost-mar',   from: 'cost', to: 'margin', color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true },
-  { id: 'cost-egr',   from: 'cost', to: 'egr',    color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true },
+  { id: 'qtr-rev',    from: 'qtr',  to: 'rev',    color: '#1076E1', weight: 2.0, dashed: false, isDefault: true },
+  { id: 'rev-reg',    from: 'rev',  to: 'reg',    color: '#1076E1', weight: 2.0, dashed: false, isDefault: true },
+  { id: 'rev-cost',   from: 'rev',  to: 'cost',   color: '#1076E1', weight: 2.0, dashed: false, isDefault: true },
+  { id: 'prod-cost',  from: 'prod', to: 'cost',   color: '#B9C4D8', weight: 1.4, dashed: true,  isDefault: true },
+  { id: 'cost-mar',   from: 'cost', to: 'margin', color: '#1076E1', weight: 2.0, dashed: false, isDefault: true },
+  { id: 'cost-egr',   from: 'cost', to: 'egr',    color: '#1076E1', weight: 2.0, dashed: false, isDefault: true },
 ];
 
 function getCardDimensions(id: string, isEgrForecast: boolean) {
@@ -307,22 +307,22 @@ export default function OptimisePanel() {
 
     // Quarter → every param (solid indigo — time drives the metric)
     params.forEach(p => {
-      if (qtr) conns.push({ id: `${qtr.id}-${p.id}`, from: qtr.id, to: p.id, color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true });
+      if (qtr) conns.push({ id: `${qtr.id}-${p.id}`, from: qtr.id, to: p.id, color: '#1076E1', weight: 2.0, dashed: false, isDefault: true });
     });
 
     // Each param → each segment (how params break down by dimension)
     params.forEach(p => {
       segs.forEach(s => {
-        conns.push({ id: `${p.id}-${s.id}`, from: p.id, to: s.id, color: '#6E69BE', weight: 1.6, dashed: false, isDefault: true });
+        conns.push({ id: `${p.id}-${s.id}`, from: p.id, to: s.id, color: '#1076E1', weight: 1.6, dashed: false, isDefault: true });
       });
     });
 
     // All params + all segments → EGR (every input drives the target)
     params.forEach(p => {
-      if (egr) conns.push({ id: `${p.id}-${egr.id}`, from: p.id, to: egr.id, color: '#6E69BE', weight: 2.0, dashed: false, isDefault: true });
+      if (egr) conns.push({ id: `${p.id}-${egr.id}`, from: p.id, to: egr.id, color: '#1076E1', weight: 2.0, dashed: false, isDefault: true });
     });
     segs.forEach(s => {
-      if (egr) conns.push({ id: `${s.id}-${egr.id}`, from: s.id, to: egr.id, color: '#6E69BE', weight: 1.8, dashed: false, isDefault: true });
+      if (egr) conns.push({ id: `${s.id}-${egr.id}`, from: s.id, to: egr.id, color: '#1076E1', weight: 1.8, dashed: false, isDefault: true });
     });
 
     return conns;
@@ -482,7 +482,7 @@ export default function OptimisePanel() {
     if (!exists) {
       setConnections(prev => [...prev, {
         id: `${src}-${id}-${Date.now()}`, from: src, to: id,
-        color: '#FF5A1F', weight: 2.0, dashed: true, isDefault: false,
+        color: '#0E6BD8', weight: 2.0, dashed: true, isDefault: false,
       }]);
     }
     // keep source for multi-link fan-out — click source again or "Change" to reset
@@ -519,10 +519,10 @@ export default function OptimisePanel() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-5 text-center max-w-[920px] mx-auto pt-4">
         <div className="relative h-16 w-16">
-          <div className="absolute inset-0 rounded-2xl bg-brand-indigo/10 flex items-center justify-center">
+          <div className="absolute inset-0 rounded-[12px] bg-brand-indigo/10 flex items-center justify-center">
             <Zap className="h-8 w-8 text-brand-indigo" />
           </div>
-          <div className="absolute -inset-1 rounded-2xl border-2 border-brand-indigo/30 animate-ping" />
+          <div className="absolute -inset-1 rounded-[12px] border-2 border-brand-indigo/30 animate-ping" />
         </div>
         <div>
           <h2 className="text-[18px] font-bold text-warm-text mb-1">Newton-Raphson Optimisation Running…</h2>
@@ -544,54 +544,41 @@ export default function OptimisePanel() {
   }
 
   return (
-    <div className="flex flex-col gap-6 animate-float-up w-full max-w-[1280px] mx-auto pt-2 pb-16 font-sans">
+    <div className="flex flex-col gap-4 animate-float-up w-full max-w-[1280px] mx-auto pb-16 font-sans">
 
-      {/* Workspace Header Card */}
-      <div className="bg-white border border-warm-border rounded-2xl shadow-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#FF5A1F] font-bold bg-[#FFF2EE] px-2.5 py-0.5 rounded-full border border-[#FFD4C5]">
-              Screen 03 · Scenarios & Optimization
-            </span>
-            <span className="text-[11px] text-warm-muted font-mono font-medium">
-              · Solver: {currentSolver.label.split('(')[0].trim()}
-            </span>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <h2 className="v-h">Optimiser</h2>
+          <div className="v-sec-s mt-0.5">
+            How the model links your columns to the goal · solver: {currentSolver.label.split('(')[0].trim()}
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-warm-text mt-1.5 tracking-tight">
-            Scenario Modeling & Sensitivity Inference
-          </h1>
-          <p className="text-[12.5px] text-warm-muted mt-0.5">
-            Results of the Newton-Raphson optimization and Holt-Winters forecasts built in the conversation.
-          </p>
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-warm-bg text-warm-text text-[12.5px] font-bold border border-warm-border shadow-2xs cursor-pointer transition-all"
-          >
-            <span>Back to Conversation</span>
-          </button>
-        </div>
+        <button
+          className="v-btn sec sm"
+          onClick={() => navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
+        >
+          Back to the table
+        </button>
       </div>
 
       {/* ── Controls bar ─────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-3 bg-white border border-warm-border rounded-2xl shadow-card p-3 sm:p-3.5 z-40 select-none relative overflow-visible">
+      <div className="flex flex-wrap items-center gap-3 bg-white border border-warm-border rounded-[12px] shadow-card p-3 sm:p-3.5 z-40 select-none relative overflow-visible">
 
         {/* Group 1 — growth target used for the results (set in the Configure step) */}
-        <div className="flex items-center gap-1.5 bg-[#FAF9F7] border border-warm-border rounded-xl px-3 py-1.5 shadow-2xs">
-          <span className="text-[10.5px] font-bold text-warm-muted uppercase tracking-wide shrink-0 font-mono">EGR</span>
-          <span className="font-bold text-[#FF5A1F] text-[13px] font-mono">{egrTarget}%</span>
+        <div className="flex items-center gap-1.5 bg-[#F8FAFD] border border-warm-border rounded-xl px-3 py-1.5 shadow-2xs">
+          <span className="text-[11.5px] font-semibold text-warm-muted   shrink-0 tabular-nums">EGR</span>
+          <span className="font-bold text-[#0E6BD8] text-[13px] tabular-nums">{egrTarget}%</span>
         </div>
 
         <span className="h-5 w-px bg-warm-border/60 shrink-0" />
 
         {/* Group 2 — time + solver method */}
-        <span className="text-[11px] font-mono font-bold text-[#5B50A0] bg-[#EAE8F7] border border-[#D4D0EE] px-2.5 py-1 rounded-xl whitespace-nowrap shrink-0">
+        <span className="text-[11px] tabular-nums font-bold text-[#172C8A] bg-[#EEF1FB] border border-[#C9D3E5] px-2.5 py-1 rounded-xl whitespace-nowrap shrink-0">
           Q1 → Q4 2025
         </span>
 
-        <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F7] border border-warm-border rounded-xl text-[12px] font-semibold text-warm-text whitespace-nowrap shadow-2xs shrink-0">
+        <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F8FAFD] border border-warm-border rounded-xl text-[12px] font-semibold text-warm-text whitespace-nowrap shadow-2xs shrink-0">
           {currentSolver.label}
         </span>
 
@@ -600,21 +587,21 @@ export default function OptimisePanel() {
         {/* Group 3 — link status */}
         {linkSource ? (
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5 bg-[#FFF2EE] border border-[#FFD4C5] rounded-xl px-2.5 py-1">
-              <Link2 className="h-3.5 w-3.5 text-[#FF5A1F]" />
-              <span className="text-[11px] font-bold text-[#FF5A1F] whitespace-nowrap">
+            <div className="flex items-center gap-1.5 bg-[#EAF2FE] border border-[#C9DCF7] rounded-xl px-2.5 py-1">
+              <Link2 className="h-3.5 w-3.5 text-[#0E6BD8]" />
+              <span className="text-[11px] font-bold text-[#0E6BD8] whitespace-nowrap">
                 ↳ {dynamicDimensions.find(d => d.id === linkSource)?.name}
               </span>
             </div>
             <button
               onClick={() => setLinkSource(null)}
-              className="px-2.5 py-1 border border-warm-border bg-white hover:bg-[#FAF9F7] rounded-xl text-[10.5px] text-warm-muted hover:text-warm-text cursor-pointer transition-colors shrink-0 font-medium"
+              className="px-2.5 py-1 border border-warm-border bg-white hover:bg-[#F8FAFD] rounded-xl text-[10.5px] text-warm-muted hover:text-warm-text cursor-pointer transition-colors shrink-0 font-medium"
             >
               Cancel
             </button>
           </div>
         ) : (
-          <div className="flex items-center gap-1 text-[11px] text-warm-muted shrink-0 font-mono">
+          <div className="flex items-center gap-1 text-[11px] text-warm-muted shrink-0 tabular-nums">
             <Link2 className="h-3.5 w-3.5" />
             <span>Hover card edge to link</span>
           </div>
@@ -623,7 +610,7 @@ export default function OptimisePanel() {
         {customCount > 0 && (
           <button
             onClick={resetConnections}
-            className="flex items-center gap-1 px-2.5 py-1 border border-warm-border bg-white hover:bg-[#FAF9F7] rounded-xl text-[11px] text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0 font-mono"
+            className="flex items-center gap-1 px-2.5 py-1 border border-warm-border bg-white hover:bg-[#F8FAFD] rounded-xl text-[11px] text-warm-muted hover:text-warm-text transition-colors cursor-pointer shrink-0 tabular-nums"
           >
             <RefreshCw className="h-3 w-3" /> Reset
           </button>
@@ -631,7 +618,7 @@ export default function OptimisePanel() {
 
         {/* Group 4 — view actions (pushed right). Runs happen in the conversation. */}
         <div className="flex items-center gap-2 ml-auto shrink-0">
-          <span className="hidden md:inline text-[11px] text-warm-muted font-mono">
+          <span className="hidden md:inline text-[11px] text-warm-muted tabular-nums">
             New scenarios are built from the conversation
           </span>
           {latestWorldModel && optimisationResult && (
@@ -639,7 +626,7 @@ export default function OptimisePanel() {
               onClick={() => setInsightsOpen(o => !o)}
               className={`flex items-center gap-1.5 px-3 py-2 border rounded-xl text-[12px] font-semibold transition-colors cursor-pointer ${
                 insightsOpen
-                  ? 'border-[#FF5A1F] bg-[#FFF2EE] text-[#FF5A1F]'
+                  ? 'border-[#0E6BD8] bg-[#EAF2FE] text-[#0E6BD8]'
                   : 'border-warm-border bg-white hover:bg-warm-bg text-warm-text'
               }`}
             >
@@ -651,7 +638,7 @@ export default function OptimisePanel() {
       </div>
 
       {/* ── Canvas ───────────────────────────────────────────────── */}
-      <div className="w-full overflow-x-auto no-scrollbar pb-6 relative rounded-2xl border border-warm-border/60 bg-gradient-to-b from-[#FAF9F7]/60 to-[#F5F3EF]/60 shadow-inner">
+      <div className="w-full overflow-x-auto no-scrollbar pb-6 relative rounded-[12px] border border-warm-border/60 bg-gradient-to-b from-[#F8FAFD]/60 to-[#F4F7FC]/60 shadow-inner">
         {/* Zoom controls & Reset Layout */}
         <div className="absolute top-4 right-4 z-30 flex items-center gap-1.5 bg-white/95 backdrop-blur-md border border-warm-border p-1.5 rounded-xl shadow-md select-none font-sans">
           <button
@@ -662,7 +649,7 @@ export default function OptimisePanel() {
           >
             -
           </button>
-          <span className="text-[10.5px] font-mono font-bold text-warm-muted px-1.5 min-w-[38px] text-center">
+          <span className="text-[10.5px] tabular-nums font-bold text-warm-muted px-1.5 min-w-[38px] text-center">
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -676,7 +663,7 @@ export default function OptimisePanel() {
           <button
             type="button"
             onClick={resetLayout}
-            className="ml-1 px-2 py-1 rounded-lg bg-brand-indigo/10 hover:bg-brand-indigo/15 text-brand-indigo font-bold text-[9.5px] uppercase cursor-pointer transition-colors flex items-center gap-1"
+            className="ml-1 px-2 py-1 rounded-lg bg-brand-indigo/10 hover:bg-brand-indigo/15 text-brand-indigo font-semibold text-[11.5px]  cursor-pointer transition-colors flex items-center gap-1"
             title="Reset Zoom & Layout"
           >
             <RefreshCw className="h-2.5 w-2.5" />
@@ -706,7 +693,7 @@ export default function OptimisePanel() {
 
             // Flow C: connections feeding into EGR get special "contribution" styling
             const isContrib = !!activeForecast && conn.to === 'egr';
-            const lineColor  = isHovered ? '#EF4444' : isContrib ? '#6E69BE' : conn.color;
+            const lineColor  = isHovered ? '#EF4444' : isContrib ? '#1076E1' : conn.color;
             const lineWeight = isContrib ? 2.8 : (isHighlighted ? conn.weight + 0.7 : conn.weight);
             const lineDash   = isContrib ? undefined : (conn.dashed ? '5 4' : undefined);
             const lineOpacity = isHovered ? 1 : isContrib ? 0.85 : (isHighlighted ? 1 : 0.6);
@@ -756,7 +743,7 @@ export default function OptimisePanel() {
                       width={48}
                       height={16}
                       rx={8}
-                      fill="#6E69BE"
+                      fill="#1076E1"
                       fillOpacity={0.12}
                     />
                     <text
@@ -765,7 +752,7 @@ export default function OptimisePanel() {
                       textAnchor="middle"
                       fontSize="8"
                       fontWeight="700"
-                      fill="#6E69BE"
+                      fill="#1076E1"
                       fillOpacity={0.9}
                       style={{ userSelect: 'none', fontFamily: 'monospace' }}
                     >
@@ -825,7 +812,7 @@ export default function OptimisePanel() {
                   y1={srcCenter.y}
                   x2={mousePos.x}
                   y2={mousePos.y}
-                  stroke="#FF5A1F"
+                  stroke="#0E6BD8"
                   strokeWidth="2"
                   strokeDasharray="6 4"
                   className="animate-marching-ants"
@@ -834,8 +821,8 @@ export default function OptimisePanel() {
                   cx={mousePos.x}
                   cy={mousePos.y}
                   r="5"
-                  fill="#FFF2EE"
-                  stroke="#FF5A1F"
+                  fill="#EAF2FE"
+                  stroke="#0E6BD8"
                   strokeWidth="2"
                 />
               </g>
@@ -861,51 +848,51 @@ export default function OptimisePanel() {
               onMouseDown={e => handleCardMouseDown(e, d.id)}
               onMouseMove={e => handleCardMouseMove(e, d.id)}
               onMouseLeave={() => setEdgeHoverId(null)}
-              className={`absolute border rounded-2xl overflow-hidden flex flex-col transition-shadow duration-150 select-none z-20 ${
+              className={`absolute border rounded-[12px] overflow-hidden flex flex-col transition-shadow duration-150 select-none z-20 ${
                 drag?.id === d.id   ? 'cursor-grabbing shadow-xl z-30' :
                 isEdgeHovered       ? 'cursor-crosshair' : 'cursor-grab'
               } ${
-                isEgrForecast ? 'bg-gradient-to-b from-white to-[#FFF2EE]/40 border-[#FF5A1F] ring-2 ring-[#FF5A1F]/25 shadow-md' :
-                isSource      ? 'bg-white border-[#FF5A1F] ring-2 ring-[#FF5A1F]/30 shadow-md' :
-                isPinned      ? 'bg-white border-[#FF5A1F] ring-2 ring-[#FF5A1F]/20' :
-                isSel         ? 'bg-white border-[#5B50A0] ring-2 ring-[#5B50A0]/20 shadow-md' :
-                isEdgeHovered ? 'bg-white border-[#FF5A1F]/60 ring-2 ring-[#FF5A1F]/20 shadow-md' :
+                isEgrForecast ? 'bg-gradient-to-b from-white to-[#EAF2FE]/40 border-[#0E6BD8] ring-2 ring-[#0E6BD8]/25 shadow-md' :
+                isSource      ? 'bg-white border-[#0E6BD8] ring-2 ring-[#0E6BD8]/30 shadow-md' :
+                isPinned      ? 'bg-white border-[#0E6BD8] ring-2 ring-[#0E6BD8]/20' :
+                isSel         ? 'bg-white border-[#172C8A] ring-2 ring-[#172C8A]/20 shadow-md' :
+                isEdgeHovered ? 'bg-white border-[#0E6BD8]/60 ring-2 ring-[#0E6BD8]/20 shadow-md' :
                                 'bg-white border-warm-border hover:shadow-md shadow-card'
               }`}
               style={{ left: pos.x, top: pos.y, width: cardDim.width }}
             >
-              <div className={`p-3.5 pb-2 flex flex-col gap-1 font-sans ${isEgrForecast ? 'bg-[#FFF2EE]/50 border-b border-[#FFD4C5]' : ''}`}>
+              <div className={`p-3.5 pb-2 flex flex-col gap-1 font-sans ${isEgrForecast ? 'bg-[#EAF2FE]/50 border-b border-[#C9DCF7]' : ''}`}>
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`text-[12.5px] font-bold truncate ${isEgrForecast ? 'text-[#FF5A1F] max-w-[190px]' : 'text-warm-text max-w-[140px]'}`}>{d.name}</span>
+                    <span className={`text-[12.5px] font-bold truncate ${isEgrForecast ? 'text-[#0E6BD8] max-w-[190px]' : 'text-warm-text max-w-[140px]'}`}>{d.name}</span>
                     {isEgrForecast && (
-                      <span className="shrink-0 text-[8.5px] font-bold bg-[#FF5A1F] text-white px-2 py-0.5 rounded-full uppercase tracking-wide font-mono">Target</span>
+                      <span className="shrink-0 text-[11.5px] font-semibold bg-[#0E6BD8] text-white px-2 py-0.5 rounded-full   tabular-nums">Target</span>
                     )}
                     {!isEgrForecast && !!activeForecast && d.id.startsWith('param-') && (
-                      <span className="shrink-0 text-[8px] font-bold bg-[#EAE8F7] text-[#5B50A0] px-1.5 py-0.5 rounded-full uppercase tracking-wide font-mono">Driver</span>
+                      <span className="shrink-0 text-[11.5px] font-semibold bg-[#EEF1FB] text-[#172C8A] px-1.5 py-0.5 rounded-full   tabular-nums">Driver</span>
                     )}
                     {!isEgrForecast && !!activeForecast && d.id.startsWith('seg-') && (
-                      <span className="shrink-0 text-[8px] font-bold bg-[#FFF2EE] text-[#FF5A1F] px-1.5 py-0.5 rounded-full uppercase tracking-wide font-mono">Modifier</span>
+                      <span className="shrink-0 text-[11.5px] font-semibold bg-[#EAF2FE] text-[#0E6BD8] px-1.5 py-0.5 rounded-full   tabular-nums">Modifier</span>
                     )}
                   </div>
                   <button
                     onMouseDown={e => { e.stopPropagation(); setPinnedIds(prev => { const n = new Set(prev); n.has(d.id) ? n.delete(d.id) : n.add(d.id); return n; }); }}
                     onClick={e => e.stopPropagation()}
-                    className={`shrink-0 cursor-pointer transition-colors ${isPinned ? 'text-[#FF5A1F]' : 'text-warm-border hover:text-warm-muted'}`}
+                    className={`shrink-0 cursor-pointer transition-colors ${isPinned ? 'text-[#0E6BD8]' : 'text-warm-border hover:text-warm-muted'}`}
                   >
                     <Pin className={`h-3.5 w-3.5 ${isPinned ? 'fill-current' : ''}`} />
                   </button>
                 </div>
-                <span className={`w-fit text-[9px] font-mono font-bold px-2 py-0.5 rounded-full uppercase border ${
-                  d.type === 'numeric'     ? 'bg-[#EAE8F7] text-[#5B50A0] border-[#D4D0EE]' :
-                  d.type === 'categorical' ? 'bg-[#FFF2EE] text-[#FF5A1F] border-[#FFD4C5]' :
-                                            'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]'
+                <span className={`w-fit text-[11.5px] tabular-nums font-semibold px-2 py-0.5 rounded-full  border ${
+                  d.type === 'numeric'     ? 'bg-[#EEF1FB] text-[#172C8A] border-[#C9D3E5]' :
+                  d.type === 'categorical' ? 'bg-[#EAF2FE] text-[#0E6BD8] border-[#C9DCF7]' :
+                                            'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]'
                 }`}>{d.type}</span>
               </div>
 
               {isEgrForecast ? (
                 /* ── EGR card in Flow C: structured rows ── */
-                <div className="px-3.5 py-2.5 flex flex-col gap-1.5 border-b border-[#FFD4C5]">
+                <div className="px-3.5 py-2.5 flex flex-col gap-1.5 border-b border-[#C9DCF7]">
                   {getCardSamples(d).map((s, si) => {
                     const [label, ...rest] = s.split(': ');
                     const val = rest.join(': ');
@@ -913,10 +900,10 @@ export default function OptimisePanel() {
                     const isAchieved  = label === 'achieved';
                     return (
                       <div key={si} className="flex items-baseline justify-between gap-2">
-                        <span className="text-[9.5px] font-semibold text-warm-muted uppercase tracking-wide shrink-0 font-mono">{label}</span>
-                        <span className={`font-mono tabular-nums leading-tight ${
-                          isMainValue ? 'text-[13.5px] font-extrabold text-[#FF5A1F]' :
-                          isAchieved  ? 'text-[11.5px] font-bold text-[#2C6E25]' :
+                        <span className="text-[11.5px] font-semibold text-warm-muted   shrink-0 tabular-nums">{label}</span>
+                        <span className={`tabular-nums tabular-nums leading-tight ${
+                          isMainValue ? 'text-[13.5px] font-extrabold text-[#0E6BD8]' :
+                          isAchieved  ? 'text-[11.5px] font-bold text-[#0F7F4B]' :
                                         'text-[11.5px] font-semibold text-warm-text'
                         }`}>{val}</span>
                       </div>
@@ -926,33 +913,33 @@ export default function OptimisePanel() {
               ) : (
                 <div className="px-3.5 pb-3 flex flex-col gap-0.5 border-b border-warm-border/30">
                   {getCardSamples(d).map((s, si) => (
-                    <span key={si} className="text-[11px] font-mono text-warm-muted leading-tight truncate">{s}</span>
+                    <span key={si} className="text-[11px] tabular-nums text-warm-muted leading-tight truncate">{s}</span>
                   ))}
                 </div>
               )}
 
               <div className={`px-3.5 py-1.5 flex items-center gap-1.5 ${
-                isSource      ? 'bg-[#FFF2EE]' :
-                isPinned      ? 'bg-[#FFF2EE]/60' :
-                isEgrForecast ? 'bg-[#FFF2EE]/40' :
-                                'bg-[#FAF9F7]'
+                isSource      ? 'bg-[#EAF2FE]' :
+                isPinned      ? 'bg-[#EAF2FE]/60' :
+                isEgrForecast ? 'bg-[#EAF2FE]/40' :
+                                'bg-[#F8FAFD]'
               }`}>
                 {isSource ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F] animate-pulse shrink-0" /><span className="text-[10px] font-mono text-[#FF5A1F] font-semibold">Linking source…</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8] animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-[#0E6BD8] font-semibold">Linking source…</span></>
                 ) : isPinned ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F] shrink-0" /><span className="text-[10px] font-mono text-[#FF5A1F] font-medium">Pinned · Q3 values</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8] shrink-0" /><span className="text-[10px] tabular-nums text-[#0E6BD8] font-medium">Pinned · Q3 values</span></>
                 ) : isEgrForecast ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F] animate-pulse shrink-0" /><span className="text-[10px] font-semibold text-[#FF5A1F]">Forecast-driven target</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8] animate-pulse shrink-0" /><span className="text-[10px] font-semibold text-[#0E6BD8]">Forecast-driven target</span></>
                 ) : activeForecast && d.id.startsWith('param-') && latestWorldModel ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#5B50A0] animate-pulse shrink-0" /><span className="text-[10px] font-mono text-[#5B50A0]">Newton-Raphson optimised</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#172C8A] animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-[#172C8A]">Newton-Raphson optimised</span></>
                 ) : activeForecast && d.id.startsWith('param-') ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#5B50A0] animate-pulse shrink-0" /><span className="text-[10px] font-mono text-[#5B50A0]">Primary driver</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#172C8A] animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-[#172C8A]">Primary driver</span></>
                 ) : activeForecast && d.id.startsWith('seg-') && latestWorldModel?.distribution_difference ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F] animate-pulse shrink-0" /><span className="text-[10px] font-mono text-[#FF5A1F]">{latestWorldModel.distribution_difference.validation_verdict ?? 'Distribution checked'}</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8] animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-[#0E6BD8]">{latestWorldModel.distribution_difference.validation_verdict ?? 'Distribution checked'}</span></>
                 ) : activeForecast && d.id.startsWith('seg-') ? (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-[#FF5A1F] animate-pulse shrink-0" /><span className="text-[10px] font-mono text-[#FF5A1F]">Segment modifier</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-[#0E6BD8] animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-[#0E6BD8]">Segment modifier</span></>
                 ) : (
-                  <><span className="h-1.5 w-1.5 rounded-full bg-sage animate-pulse shrink-0" /><span className="text-[10px] font-mono text-warm-muted">Vectorised ✓</span></>
+                  <><span className="h-1.5 w-1.5 rounded-full bg-sage animate-pulse shrink-0" /><span className="text-[10px] tabular-nums text-warm-muted">Vectorised ✓</span></>
                 )}
               </div>
             </div>
@@ -962,7 +949,7 @@ export default function OptimisePanel() {
       </div>
 
       {/* ── Hint bar ─────────────────────────────────────────────── */}
-      <div className="self-center bg-white/70 px-4 py-1.5 border border-warm-border rounded-full shadow-sm text-[10px] font-mono text-warm-muted select-none">
+      <div className="self-center bg-white/70 px-4 py-1.5 border border-warm-border rounded-full shadow-sm text-[10px] tabular-nums text-warm-muted select-none">
         {linkSource
           ? 'Click another card edge to link · Esc or Cancel to abort'
           : 'Drag card body to move · hover card edge (crosshair) to link · hover line to delink'
@@ -971,7 +958,7 @@ export default function OptimisePanel() {
 
       {/* ── How we achieved this — real backend reasoning ─────────── */}
       {latestWorldModel && optimisationResult && insightsOpen && (
-        <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden animate-float-up">
+        <div className="bg-white border border-warm-border rounded-[12px] shadow-card overflow-hidden animate-float-up">
 
           {/* Header */}
           <div className="px-4 py-2.5 border-b border-warm-border bg-gradient-to-r from-white to-brand-indigo/5 flex items-center gap-2">
@@ -990,7 +977,7 @@ export default function OptimisePanel() {
           <div className="grid grid-cols-2 divide-x divide-warm-border/30 border-b border-warm-border/30">
             {/* Strategy chosen */}
             <div className="px-4 py-3 flex flex-col gap-1.5">
-              <span className="text-[9px] font-bold text-warm-muted uppercase tracking-wide">Growth Strategy</span>
+              <span className="text-[11.5px] font-semibold text-warm-muted  ">Growth Strategy</span>
               <span className="text-[13px] font-extrabold text-brand-indigo capitalize">
                 {latestWorldModel.scenario_label || latestWorldModel.growth_strategy?.replace(/_/g, ' ') || '—'}
               </span>
@@ -1004,7 +991,7 @@ export default function OptimisePanel() {
 
             {/* Vectorisation & engine params */}
             <div className="px-4 py-3 flex flex-col gap-1.5">
-              <span className="text-[9px] font-bold text-warm-muted uppercase tracking-wide">Vectorisation Parameters</span>
+              <span className="text-[11.5px] font-semibold text-warm-muted  ">Vectorisation Parameters</span>
               <span className="text-[11px] font-bold text-warm-text">
                 {latestWorldModel.optimization_method?.replace(/_/g, '-') || '—'}
               </span>
@@ -1017,7 +1004,7 @@ export default function OptimisePanel() {
                 ] as [string, string | undefined][]).map(([k, v]) => v != null && (
                   <React.Fragment key={k}>
                     <span className="text-[9.5px] text-warm-muted">{k}</span>
-                    <span className="text-[9.5px] font-mono font-semibold text-warm-text">{v}</span>
+                    <span className="text-[9.5px] tabular-nums font-semibold text-warm-text">{v}</span>
                   </React.Fragment>
                 ))}
               </div>
@@ -1037,8 +1024,8 @@ export default function OptimisePanel() {
               ['Target EGR', latestWorldModel.egr_target_percentage],
             ] as [string, string | undefined][]).map(([label, val]) => (
               <div key={label} className="px-3 py-2.5 flex flex-col gap-0.5">
-                <span className="text-[9px] font-bold text-warm-muted uppercase tracking-wide">{label}</span>
-                <span className="text-[12px] font-extrabold text-warm-text font-mono">{val ?? '—'}</span>
+                <span className="text-[11.5px] font-semibold text-warm-muted  ">{label}</span>
+                <span className="text-[12px] font-extrabold text-warm-text tabular-nums">{val ?? '—'}</span>
               </div>
             ))}
           </div>
@@ -1053,8 +1040,8 @@ export default function OptimisePanel() {
                 ['Validation', latestWorldModel.distribution_difference.validation_verdict],
               ] as [string, string | undefined][]).map(([label, val]) => (
                 <div key={label} className="px-3 py-2.5 flex flex-col gap-0.5">
-                  <span className="text-[9px] font-bold text-warm-muted uppercase tracking-wide">{label}</span>
-                  <span className="text-[11px] font-semibold text-warm-text font-mono truncate">{val ?? '—'}</span>
+                  <span className="text-[11.5px] font-semibold text-warm-muted  ">{label}</span>
+                  <span className="text-[11px] font-semibold text-warm-text tabular-nums truncate">{val ?? '—'}</span>
                 </div>
               ))}
             </div>
@@ -1063,7 +1050,7 @@ export default function OptimisePanel() {
           {/* Section 4 — Reasoning summary */}
           {latestWorldModel.reasoning_summary && (
             <div className="px-4 py-3 bg-warm-bg/30">
-              <span className="text-[9px] font-bold text-warm-muted uppercase tracking-wide block mb-1">Reasoning</span>
+              <span className="text-[11.5px] font-semibold text-warm-muted   block mb-1">Reasoning</span>
               <p className="text-[10.5px] text-warm-muted leading-relaxed">{latestWorldModel.reasoning_summary}</p>
             </div>
           )}

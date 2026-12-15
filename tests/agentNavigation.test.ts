@@ -25,19 +25,19 @@ test('detectFlow classifies flows correctly', () => {
 
 test('getRouteForTools only opens results once a model was touched', () => {
   assert.equal(getRouteForTools(['collect_web_data']), null);
-  assert.equal(getRouteForTools(['update_world_model_entry']), '/dashboard/world-model');
-  assert.equal(getRouteForTools(['collect_web_data', 'run_optimization']), '/dashboard/world-model');
+  assert.equal(getRouteForTools(['update_world_model_entry']), '/dashboard/results');
+  assert.equal(getRouteForTools(['collect_web_data', 'run_optimization']), '/dashboard/results');
 });
 
 test('getRouteForTools routes standard tools correctly', () => {
-  assert.equal(getRouteForTools(['run_complete_scenario']), '/dashboard/world-model');
-  assert.equal(getRouteForTools(['run_scenario']), '/dashboard/world-model');
+  assert.equal(getRouteForTools(['run_complete_scenario']), '/dashboard/results');
+  assert.equal(getRouteForTools(['run_scenario']), '/dashboard/results');
   assert.equal(getRouteForTools(['compare_forecast_scenarios']), '/dashboard/forecast?view=compare');
   assert.equal(getRouteForTools(['run_forecast']), '/dashboard/forecast');
-  assert.equal(getRouteForTools(['compare_scenarios']), '/dashboard/learning');
-  assert.equal(getRouteForTools(['set_egr']), '/dashboard/ips-engine');
-  assert.equal(getRouteForTools(['vectorise_data']), '/dashboard/ecr-build');
-  assert.equal(getRouteForTools(['upload_data']), '/dashboard/ecr-batch');
+  assert.equal(getRouteForTools(['compare_scenarios']), '/dashboard/scenarios');
+  assert.equal(getRouteForTools(['set_egr']), '/dashboard/optimiser');
+  assert.equal(getRouteForTools(['vectorise_data']), '/dashboard/structure');
+  assert.equal(getRouteForTools(['upload_data']), '/dashboard/structure');
   assert.equal(getRouteForTools(null), null);
   assert.equal(getRouteForTools([]), null);
 });

@@ -2,8 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { useStore } from '../../store/useStore';
 import TopBar from './TopBar';
-import ViewRail, { PAGE_TITLE, VIEW_OF_TAB, VIEWS } from './ViewRail';
-import StatusPill from './StatusPill';
+import AppSidebar from './AppSidebar';
+import { updateWorkspaceMeta } from '../../lib/workspaceMeta';
+import { useWorkspaceProgress } from './useWorkspaceProgress';
+import ViewRail, { PAGE_TITLE, VIEWS } from './ViewRail';
+import { canonicalTab, viewPath } from '../../lib/links';
+import StatusPill, { useWorkspacePhase } from './StatusPill';
 import { useUi } from '../../store/useUi';
 import { MessageSquare } from 'lucide-react';
 import { usePresence, useReopened } from '../../lib/motion';
@@ -12,28 +16,13 @@ import CenterPanel from './CenterPanel';
 import api from '../../api';
 import { toast } from '../v4/Toast';
 
-// Sync dictionary mapping nested route slugs to spec screens
-const routeTabMap: Record<string, number> = {
-  conversation: 1,
-  dimensions: 2,
-  scenarios: 3,
-  // legacy backward compatibility routes
-  blueprint: 2,
-  'ecr-build': 2,
-  'ecr-batch': 2,
-  'ips-engine': 3,
-  workspace: 3,
-  forecast: 3,
-  learning: 3,
-  'world-model': 3,
-};
-
-const OLD_TAB: Record<string, string> = {
-  blueprint: 'setup', 'ecr-build': 'dimensions', 'ecr-batch': 'dimensions', 'ips-engine': 'scenarios', workspace: 'world-model',
-};
+// The older numbered screens some panels still read: 1 the table, 2 the structure, 3 everything after
+const SCREEN_OF: Record<string, number> = { table: 1, structure: 2, setup: 2, records: 2, optimiser: 3, results: 3, scenarios: 3, forecast: 3 };
 
 export default function Shell() {
-  const { tab, subtab } = useParams<{ tab: string; subtab?: string }>();
+  const { tab: rawTab, subtab } = useParams<{ tab: string; subtab?: string }>();
+  // the view this address stands for; older addresses are redirected to their new form below
+  const tab = canonicalTab(rawTab) ?? 'table';
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const {
@@ -114,21 +103,14 @@ export default function Shell() {
     navigate('/batch-select', { replace: true });
   }, [missingBatchId, activeBatchId, navigate]);
 
-  useEffect(() => {
-    if (tab && routeTabMap[tab]) {
-      setScreen(routeTabMap[tab]);
-    }
-  }, [tab, setScreen]);
+  useEffect(() => { setScreen(SCREEN_OF[tab] ?? 1); }, [tab, setScreen]);
 
-  // Old or mistyped addresses go to the view that replaced them
+  // Old or mistyped addresses go to the view that replaced them, keeping the rest of the address
   useEffect(() => {
-    if (!batchChecked || !tab) return;
-    const to = OLD_TAB[tab] ?? (VIEW_OF_TAB[tab] ? null : 'conversation');
-    if (!to) return;
-    const query = new URLSearchParams(searchParams);
-    if (activeBatchId) query.set('batch', activeBatchId);
-    navigate(`/dashboard/${to}${query.size ? `?${query}` : ''}`, { replace: true });
-  }, [tab, navigate, activeBatchId, batchChecked, searchParams]);
+    if (!batchChecked || rawTab === tab) return;
+    const extra = Object.fromEntries([...searchParams].filter(([k]) => k !== 'batch'));
+    navigate(viewPath(tab, activeBatchId || searchParams.get('batch'), extra), { replace: true });
+  }, [rawTab, tab, navigate, activeBatchId, batchChecked, searchParams]);
 
   // Close mobile drawers on mount and when navigating between tabs on small viewports
   useEffect(() => {
@@ -159,8 +141,24 @@ export default function Shell() {
   const topEntering = useReopened(!focus);
   const chatRail = usePresence((!leftSidebarOpen && !focus) || null, 240);
 
-  const viewId = VIEW_OF_TAB[tab ?? 'conversation'] ?? 'table';
-  const view = PAGE_TITLE[tab ?? ''] ?? VIEWS.find(v => v.id === viewId);
+  // Remember, per workspace, when it was opened, the view it was left on and how far it got,
+  // so the sidebar can show its progress and reopening it resumes where you were
+  const pipelinePhase = useWorkspacePhase(busy);
+  const { scenarioCount } = useWorkspaceProgress();
+  useEffect(() => {
+    if (!batchChecked || !activeBatchId) return;
+    updateWorkspaceMeta(activeBatchId, { lastOpened: Date.now() });
+  }, [batchChecked, activeBatchId]);
+  useEffect(() => {
+    if (!batchChecked || !activeBatchId || rawTab !== tab) return;
+    updateWorkspaceMeta(activeBatchId, { view: tab });
+  }, [batchChecked, activeBatchId, tab, rawTab]);
+  useEffect(() => {
+    if (!batchChecked || !activeBatchId || pipelinePhase === 'idle') return;
+    updateWorkspaceMeta(activeBatchId, { phase: pipelinePhase, scenarios: scenarioCount });
+  }, [batchChecked, activeBatchId, pipelinePhase, scenarioCount]);
+
+  const view = PAGE_TITLE[tab] ?? VIEWS.find(v => v.id === tab);
 
   // ── Conditional renders (after all hooks) ──
   if (shouldRedirect) {
@@ -176,7 +174,9 @@ export default function Shell() {
   }
 
   return (
-    <div className="flex flex-col h-screen w-full overflow-hidden bg-page">
+    <div className="flex h-screen w-full overflow-hidden bg-page">
+    {!focus && <AppSidebar />}
+    <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
       {topBar.shown && <div className={`v-topwrap ${topBar.closing ? 'closing' : topEntering ? 'entering' : ''}`}><TopBar /></div>}
 
       <div className="flex flex-1 w-full min-h-0 overflow-hidden relative">
@@ -213,8 +213,10 @@ export default function Shell() {
           <div className={focus ? '' : 'sm:pt-[44px]'}>
             <ViewRail focus={focus} onFocus={() => setFocus(!focus)} />
           </div>
+
         </main>
       </div>
+    </div>
     </div>
   );
 }

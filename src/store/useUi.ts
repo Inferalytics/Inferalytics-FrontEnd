@@ -12,7 +12,25 @@ interface UiState {
   setFileConflict: (c: FileConflict | null) => void;
   setBusy: (b: boolean) => void;
   setFocus: (f: boolean) => void;
+  /** Workspace sidebar: full width or icons only (remembered on this device) */
+  navExpanded: boolean;
+  setNavExpanded: (v: boolean) => void;
+  /** Workspace sidebar as a drawer on small screens */
+  navDrawer: boolean;
+  /** The sidebar opened over the conversation while the two would crowd the page */
+  navPeek: boolean;
+  setNavPeek: (v: boolean) => void;
+  setNavDrawer: (v: boolean) => void;
 }
+
+const NAV_KEY = 'inferalytics-nav';
+const savedNav = (): boolean => {
+  try {
+    const v = localStorage.getItem(NAV_KEY);
+    if (v) return v === 'open';
+  } catch { /* ignore */ }
+  return typeof window !== 'undefined' ? window.innerWidth >= 1280 : true;
+};
 
 export const useUi = create<UiState>(set => ({
   busy: false,
@@ -21,4 +39,13 @@ export const useUi = create<UiState>(set => ({
   setFileConflict: fileConflict => set({ fileConflict }),
   setBusy: busy => set({ busy }),
   setFocus: focus => set({ focus }),
+  navExpanded: savedNav(),
+  setNavExpanded: navExpanded => {
+    try { localStorage.setItem(NAV_KEY, navExpanded ? 'open' : 'closed'); } catch { /* ignore */ }
+    set({ navExpanded });
+  },
+  navDrawer: false,
+  setNavDrawer: navDrawer => set({ navDrawer }),
+  navPeek: false,
+  setNavPeek: navPeek => set({ navPeek }),
 }));

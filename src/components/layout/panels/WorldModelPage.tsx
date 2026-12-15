@@ -77,7 +77,7 @@ export default function WorldModelPage() {
 
   // Older links asked for ?view=compare here; comparing now lives in Scenarios
   useEffect(() => {
-    if (urlView === 'compare') navigate(`/dashboard/learning${activeBatchId ? `?batch=${activeBatchId}` : ''}`, { replace: true });
+    if (urlView === 'compare') navigate(`/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`, { replace: true });
   }, [urlView, activeBatchId, navigate]);
   void setViewMode; void viewMode;
 

@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore, buildVisualTableFromContent, setForecastPageCache } from '../../store/useStore';
 import { Send, Paperclip, ArrowRight, Loader2 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import ProvenanceInspector from './ProvenanceInspector';
 import api from '../../api';
 import {
@@ -32,7 +32,7 @@ import { failureText, type FileRow } from '../../lib/fileRows';
 import { uploadTable } from '../../lib/uploadTable';
 import { typedConflicts } from '../../lib/fileConflicts';
 import { cleanAgentReply, streamingText } from '../../lib/agentReply';
-import { CHOOSE_DATA_EVENT, PICK_FILE_EVENT, useGo } from '../../lib/links';
+import { CHOOSE_DATA_EVENT, PICK_FILE_EVENT, useGo, useTab, viewNow, viewPath } from '../../lib/links';
 import { usePresence, useReopened } from '../../lib/motion';
 import { toast } from '../v4/Toast';
 import FloatingReply from './FloatingReply';
@@ -41,7 +41,7 @@ import { authFetch } from '../../api/axiosClient';
 import { closeWebLookup, resumeWebLookup, runWebLookup, WEB_DECIDED_EVENT } from '../../lib/webLookup';
 import { rejected, type WebValue } from '../../lib/webReview';
 import { takePendingStart } from '../../lib/pendingStart';
-import { PanelLeftClose, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
+import { ChevronsLeft, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
 import type { AgentResponse, DatasetAction, OptimizationSettings } from '../../types/api';
 import { confidenceLevel } from '../../lib/runInfo';
 import type { Message, PipelinePhase } from '../../types';
@@ -461,7 +461,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
   } = useStore();
   const livePhase = useStore(s => s.pipelinePhase);
 
-  const { tab } = useParams<{ tab: string }>();
+  const tab = useTab();
   const navigate = useNavigate();
   const { scenarioCount } = useWorkspaceProgress();
   const [inputVal, setInputVal] = useState('');
@@ -489,7 +489,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
   const isOnScreen = (batchId: string) => isHere(batchId) && window.location.pathname.startsWith('/dashboard');
   const tellElsewhere = (batchId: string, text: string) => {
     const name = useStore.getState().batches.find(b => b.id === batchId)?.name;
-    toast(name ? `${text} in “${name}”` : text, { tone: 'info', action: { label: 'Open', fn: () => navigate(`/dashboard/conversation?batch=${batchId}`) } });
+    toast(name ? `${text} in “${name}”` : text, { tone: 'info', action: { label: 'Open', fn: () => navigate(`/dashboard/table?batch=${batchId}`) } });
   };
 
   /** The message has its answer, or will not get one: `note` says why. */
@@ -854,15 +854,15 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
         setPipelineStage(null);
         await wait(2500);
 
-        visit(`/dashboard/ips-engine${batchQ}`);
+        visit(`/dashboard/optimiser${batchQ}`);
         await wait(2500);
 
-        visit(`/dashboard/world-model${batchQ}`);
+        visit(`/dashboard/results${batchQ}`);
 
         const totalAfter = batchModelsBefore.length + (wm ? 1 : 0);
         if (totalAfter > 1) {
           await wait(2500);
-          visit(`/dashboard/learning${batchQ}`);
+          visit(`/dashboard/scenarios${batchQ}`);
         }
       } catch (err: any) {
         setPipelineStage(null);
@@ -894,13 +894,13 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
     try {
       // The dataset design table is the Conversation tab's spreadsheet; bring the user
       // there (once) whenever the table is being shaped or needs approving again.
-      let onSpreadsheet = !tab || tab === 'conversation';
+      let onSpreadsheet = tab === 'table';
       const showSpreadsheet = () => {
         if (!isOnScreen(targetBatchId)) return;
         setTableWorkspaceViewMode('grid');
         if (!onSpreadsheet) {
           onSpreadsheet = true;
-          navigate(`/dashboard/conversation?batch=${targetBatchId}`);
+          navigate(`/dashboard/table?batch=${targetBatchId}`);
         }
       };
 
@@ -967,10 +967,9 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
 
   /** Show what an answer brought: its text, the table, a question about the data, a finished model. */
   const applyAnswer = async (batchId: string, res: AgentResponse, userText: string, settings: OptimizationSettings | undefined, replied: boolean) => {
-      const viewNow = () => window.location.pathname.split('/')[2] ?? 'conversation';
       const showSpreadsheet = () => {
         setTableWorkspaceViewMode('grid');
-        if (viewNow() !== 'conversation') navigate(`/dashboard/conversation?batch=${batchId}`);
+        if (viewNow() !== 'table') navigate(`/dashboard/table?batch=${batchId}`);
       };
       const reply = res.reply || res.error || 'No response from agent.';
       const replyContent = cleanAgentReply(reply) || 'Done. Have a look at the table.';
@@ -1087,31 +1086,35 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
         return;
       }
 
+      // The world model has one home: the Results view
+      const openResults = () => { if (viewNow() !== 'results') navigate(viewPath('results', batchId || null)); };
       if (pipelineStep === 'world_model_ready') {
-        setTableWorkspaceViewMode('world_model');
         setWorldModelSubView('tree');
+        openResults();
+        return;
       } else if (uiCmd !== 'configure_optimization' && !settings) {
         // Never leave the spreadsheet while the user is configuring or a build just failed
         const isExplicitWorldModelRequest = userText.toLowerCase().includes('world model') || userText.toLowerCase().includes('causal tree') || userText.toLowerCase().includes('driver matrix');
         if (isExplicitWorldModelRequest) {
-          setTableWorkspaceViewMode('world_model');
+          openResults();
+          return;
         }
       }
 
       // The Configure step lives on the conversation spreadsheet
       if (uiCmd === 'configure_optimization') {
-        if (viewNow() !== 'conversation') {
-          navigate(`/dashboard/conversation${batchId ? `?batch=${batchId}` : ''}`);
+        if (viewNow() !== 'table') {
+          navigate(`/dashboard/table${batchId ? `?batch=${batchId}` : ''}`);
         }
         return;
       }
 
       // If user is not on conversation tab, navigate to the page that shows this turn's result
-      if (viewNow() !== 'conversation') {
+      if (viewNow() !== 'table') {
         const batchQ = batchId ? `?batch=${batchId}` : '';
         let navRoute: string | null = null;
         if (flow === 'C' || flow === 'B' || wm) {
-          navRoute = `/dashboard/world-model${batchQ}`;
+          navRoute = `/dashboard/results${batchQ}`;
         } else {
           const base = getRouteForTools(toolsUsed);
           if (base) {
@@ -1361,7 +1364,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
         content: loaded,
         chips: !parsedRows.length ? [] : [
           `Forecast +5%`,
-          `Optimize +10%`,
+          `Optimise +10%`,
           `Forecast -5%`,
           `What do you think?`,
         ],
@@ -1385,12 +1388,12 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
   // One shortcut in the chat header to the most useful next view (the rail has all of them)
   const getNextStepInfo = (): { label: string; target: string } | null => {
     const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
-    if (!tab || tab === 'conversation') {
-      if (scenarioCount > 0) return { label: 'Results', target: `/dashboard/world-model${batchQ}` };
+    if (tab === 'table') {
+      if (scenarioCount > 0) return { label: 'Results', target: `/dashboard/results${batchQ}` };
       return null;
     }
-    if (tab === 'world-model' && scenarioCount > 1) return { label: 'Scenarios', target: `/dashboard/learning${batchQ}` };
-    return { label: 'Table', target: `/dashboard/conversation${batchQ}` };
+    if (tab === 'results' && scenarioCount > 1) return { label: 'Scenarios', target: `/dashboard/scenarios${batchQ}` };
+    return { label: 'Table', target: `/dashboard/table${batchQ}` };
   };
 
   const nextStep = getNextStepInfo();
@@ -1526,7 +1529,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
 
   // Goal shortcuts only make sense once the table holds data the engine can use
   const canRunGoals = scenarioCount > 0 || livePhase === 'configure' || livePhase === 'result';
-  const suggestions = canRunGoals ? ['Forecast +5%', 'Optimize +10%', 'Forecast -5%', 'Recommend'] : [];
+  const suggestions = canRunGoals ? ['Forecast +5%', 'Optimise +10%', 'Forecast -5%', 'Recommend'] : [];
 
   const chips = suggestions.length > 0 && <div className="flex flex-wrap gap-1.5">
           {suggestions.map(chip => (
@@ -1621,7 +1624,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
           <Trash2 />
         </button>
         <button className="v-ib sm" title="Hide (Ctrl+.)" aria-label="Hide conversation" onClick={() => setLeftSidebarOpen(false)} data-testid="chat-hide">
-          <PanelLeftClose />
+          <ChevronsLeft />
         </button>
       </div>
 

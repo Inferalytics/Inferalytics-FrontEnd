@@ -1,9 +1,9 @@
 import React from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, ArrowRight } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { Menu } from '../v4/Menu';
 import { useWorkspaceProgress } from './useWorkspaceProgress';
-import { useGo, type View } from '../../lib/links';
+import { useGo, chooseData, type View } from '../../lib/links';
 import type { PipelinePhase } from '../../types';
 
 const STEPS: { phase: Exclude<PipelinePhase, 'idle'>; label: string; now: string; desc: string; view: View }[] = [
@@ -15,16 +15,36 @@ const STEPS: { phase: Exclude<PipelinePhase, 'idle'>; label: string; now: string
   { phase: 'result', label: 'World model ready', now: 'Model ready', desc: 'Results, scenarios and comparisons', view: 'scenarios' },
 ];
 
-export default function StatusPill({ busy }: { busy?: boolean }) {
-  const go = useGo();
+/**
+ * Which step the open workspace is on. Falls back to what the workspace already holds when the
+ * live phase was not set this session: one that already has a model is "ready" unless a new goal
+ * is being set or built right now. Shared by the pill and the sidebar's progress line.
+ */
+export function useWorkspacePhase(busy?: boolean): PipelinePhase {
   const { pipelinePhase, datasetDesign } = useStore();
   const hasModel = useWorkspaceProgress().scenarioCount > 0;
-  // Fall back to what the workspace already holds when the live phase was not set this session
-  // A workspace that already has a model is "ready" unless a new goal is being set or built right now
   const live = pipelinePhase && pipelinePhase !== 'idle' ? pipelinePhase : null;
-  const phase: PipelinePhase = hasModel && !busy && live !== 'configure' && live !== 'optimise'
+  return hasModel && !busy && live !== 'configure' && live !== 'optimise'
     ? 'result'
     : live ?? (hasModel ? 'result' : datasetDesign ? (datasetDesign.status === 'approved' ? 'data' : 'design') : 'idle');
+}
+
+/** The one thing to do next at each step. The view tabs are for moving around; this is for moving on. */
+type Next = { label: string; act: (go: ReturnType<typeof useGo>) => void };
+const NEXT: Record<PipelinePhase, Next> = {
+  idle: { label: 'Describe it in the conversation', act: () => useStore.getState().setLeftSidebarOpen(true) },
+  design: { label: 'Review the table', act: go => go('table') },
+  data: { label: 'Choose where the data comes from', act: go => { go('table'); requestAnimationFrame(chooseData); } },
+  prepare: { label: 'See the data being prepared', act: go => go('setup') },
+  configure: { label: 'Set your goal', act: go => go('table') },
+  optimise: { label: 'Watch the model being built', act: go => go('results') },
+  result: { label: 'Open the results', act: go => go('results') },
+};
+
+export default function StatusPill({ busy }: { busy?: boolean }) {
+  const go = useGo();
+  const phase = useWorkspacePhase(busy);
+  const { scenarioCount } = useWorkspaceProgress();
   const cur = STEPS.findIndex(s => s.phase === phase);
   const done = phase === 'result';
   const label = phase === 'idle' ? 'Start in the conversation' : STEPS[cur].now;
@@ -43,37 +63,43 @@ export default function StatusPill({ busy }: { busy?: boolean }) {
         </button>
       )}
     >
-      {close => (
-        <div className="p-1">
-          <div className="v-mh">Progress</div>
-          <ol className="flex flex-col gap-0.5">
-            {STEPS.map((s, i) => {
-              const isDone = i < cur || done;
-              const isCur = i === cur && !done;
-              return (
-                <li key={s.phase}>
-                  <button
-                    className={`w-full text-left flex gap-2.5 px-2 py-1.5 rounded-md ${isCur ? 'bg-tint' : ''} ${isDone || isCur ? 'cursor-pointer hover:bg-tint' : ''}`}
-                    disabled={!isDone && !isCur}
-                    onClick={() => { close(); go(isCur && s.phase !== 'optimise' ? 'table' : s.view); }}
-                    data-testid={`step-${s.phase}`}
-                  >
-                  <span className={`mt-0.5 w-5 h-5 rounded-full grid place-items-center text-[11px] font-bold shrink-0 ${
-                    isDone ? 'bg-[#E6F5EE] text-ok' : isCur ? 'bg-btn text-white' : 'bg-line2 text-faint'}`}>
-                    {isDone ? <Check className="w-3 h-3" /> : i + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className={`block text-[13px] ${isCur ? 'font-semibold text-ink' : isDone ? 'text-ink' : 'text-ink-muted'}`}>{s.label}</span>
-                    <span className="block text-[12px] text-faint leading-snug">{s.desc}</span>
-                  </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="px-2 pt-2 pb-1 text-[12px] text-faint">Click a step to see it. Changes happen in the conversation.</div>
-        </div>
-      )}
+      {close => {
+        const next = NEXT[phase];
+        return (
+          <div className="p-1">
+            <div className="v-mh">Progress</div>
+            <ol className="flex flex-col gap-0.5" aria-label="Steps">
+              {STEPS.map((s, i) => {
+                const isDone = i < cur || done;
+                const isCur = i === cur && !done;
+                return (
+                  <li key={s.phase} className={`flex gap-2.5 px-2 py-1.5 rounded-md ${isCur ? 'bg-tint' : ''}`} aria-current={isCur ? 'step' : undefined} data-testid={`step-${s.phase}`}>
+                    <span className={`mt-0.5 w-5 h-5 rounded-full grid place-items-center text-[11px] font-bold shrink-0 ${
+                      isDone ? 'bg-[#E6F5EE] text-ok' : isCur ? 'bg-btn text-white' : 'bg-line2 text-faint'}`}>
+                      {isDone ? <Check className="w-3 h-3" /> : i + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className={`block text-[13px] ${isCur ? 'font-semibold text-ink' : isDone ? 'text-ink' : 'text-ink-muted'}`}>{s.label}</span>
+                      <span className="block text-[12px] text-faint leading-snug">{s.desc}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="v-msep" />
+            <div className="flex flex-col gap-1 p-1">
+              <button className="v-btn primary sm w-full justify-center" onClick={() => { close(); next.act(go); }} data-testid="next-step">
+                {next.label}<ArrowRight />
+              </button>
+              {done && scenarioCount > 1 && (
+                <button className="v-btn ghost sm w-full justify-center" onClick={() => { close(); go('scenarios'); }}>
+                  Compare the {scenarioCount} scenarios
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      }}
     </Menu>
   );
 }

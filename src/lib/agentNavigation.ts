@@ -30,9 +30,9 @@ const LEARNING_ONLY_TOOLS = new Set([
 ]);
 
 const STATIC_ROUTE_PRIORITY: { tools: string[]; route: string }[] = [
-  { tools: ['set_egr', 'set_fixed_values'], route: '/dashboard/ips-engine' },
-  { tools: ['vectorise_data', 'run_aggregation'], route: '/dashboard/ecr-build' },
-  { tools: ['upload_data'], route: '/dashboard/ecr-batch' },
+  { tools: ['set_egr', 'set_fixed_values'], route: '/dashboard/optimiser' },
+  { tools: ['vectorise_data', 'run_aggregation'], route: '/dashboard/structure' },
+  { tools: ['upload_data'], route: '/dashboard/structure' },
 ];
 
 /**
@@ -52,22 +52,22 @@ export function detectFlow(tools: string[]): 'A' | 'B' | 'C' | 'none' {
  * only ran read-only/informational tools.
  *
  * Priority:
- *  1. Flow C (run_complete_scenario) → /dashboard/world-model
- *  2. Any world-model tool present → /dashboard/world-model
+ *  1. Flow C (run_complete_scenario) → /dashboard/results
+ *  2. Any world-model tool present → /dashboard/results
  *  3. Forecast compare tool → /dashboard/forecast?view=compare
  *  4. Any forecast tool → /dashboard/forecast
- *  5. Only compare_scenarios (no run) → /dashboard/learning
+ *  5. Only compare_scenarios (no run) → /dashboard/scenarios
  *  6. Static routes (EGR, ECR, batch)
  */
 export function getRouteForTools(tools: string[] | undefined | null): string | null {
   if (!tools || tools.length === 0) return null;
   const set = tools.map(t => String(t).toLowerCase());
 
-  if (set.includes('run_complete_scenario')) return '/dashboard/world-model';
-  if (set.some(t => WORLD_MODEL_TOOLS.has(t))) return '/dashboard/world-model';
+  if (set.includes('run_complete_scenario')) return '/dashboard/results';
+  if (set.some(t => WORLD_MODEL_TOOLS.has(t))) return '/dashboard/results';
   if (set.some(t => FORECAST_COMPARE_TOOLS.has(t))) return '/dashboard/forecast?view=compare';
   if (set.some(t => FORECAST_TOOLS.has(t))) return '/dashboard/forecast';
-  if (set.some(t => LEARNING_ONLY_TOOLS.has(t))) return '/dashboard/learning';
+  if (set.some(t => LEARNING_ONLY_TOOLS.has(t))) return '/dashboard/scenarios';
 
   for (const { tools: names, route } of STATIC_ROUTE_PRIORITY) {
     if (set.some(t => names.includes(t))) return route;

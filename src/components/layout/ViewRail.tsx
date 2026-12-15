@@ -1,43 +1,33 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Table2, BarChart3, Layers, TrendingUp, Network, Gauge, Maximize2, Minimize2 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { useWorkspaceProgress } from './useWorkspaceProgress';
+import { useTab, viewPath, type View } from '../../lib/links';
 
-/** Which rail item a route belongs to. */
-export const VIEW_OF_TAB: Record<string, string> = {
-  conversation: 'table',
-  'world-model': 'results',
-  learning: 'scenarios',
-  forecast: 'forecast',
-  dimensions: 'structure', blueprint: 'structure', 'ecr-build': 'structure', 'ecr-batch': 'structure', batch: 'structure', setup: 'structure',
-  scenarios: 'optimiser', 'ips-engine': 'optimiser', workspace: 'results',
-};
+/** The views of a workspace, in the order they are used. The rail is the one way between them. */
+export const VIEWS: { id: View; label: string; icon: typeof Table2; hint: string }[] = [
+  { id: 'table', label: 'Table', icon: Table2, hint: 'The table you are building' },
+  { id: 'results', label: 'Results', icon: BarChart3, hint: 'Where the change comes from' },
+  { id: 'scenarios', label: 'Scenarios', icon: Layers, hint: 'Compare the ways to reach a goal' },
+  { id: 'forecast', label: 'Forecast', icon: TrendingUp, hint: 'Projections from your history' },
+  { id: 'structure', label: 'Structure', icon: Network, hint: 'Rows, dimensions and how they relate' },
+  { id: 'optimiser', label: 'Optimiser', icon: Gauge, hint: 'How the optimiser reached the target' },
+];
 
-export const VIEWS = [
-  { id: 'table', label: 'Table', icon: Table2, route: 'conversation', hint: 'The table you are building' },
-  { id: 'results', label: 'Results', icon: BarChart3, route: 'world-model', hint: 'Where the change comes from' },
-  { id: 'scenarios', label: 'Scenarios', icon: Layers, route: 'learning', hint: 'Compare the ways to reach a goal' },
-  { id: 'forecast', label: 'Forecast', icon: TrendingUp, route: 'forecast', hint: 'Projections from your history' },
-  { id: 'structure', label: 'Structure', icon: Network, route: 'dimensions', hint: 'Dimensions and relationships' },
-  { id: 'optimiser', label: 'Optimiser', icon: Gauge, route: 'scenarios', hint: 'How the optimiser reached the target' },
-] as const;
-
-/** Pages reached from a menu or a link rather than the rail. */
-export const PAGE_TITLE: Record<string, { label: string; hint: string }> = {
-  setup: { label: 'Setup', hint: 'What to improve and over which periods' },
-  blueprint: { label: 'Setup', hint: 'What to improve and over which periods' },
-  batch: { label: 'Uploaded records', hint: 'The rows received from your files' },
+/** Views reached from the ⋯ menu rather than the rail. */
+export const PAGE_TITLE: Partial<Record<View, { label: string; hint: string }>> = {
+  setup: { label: 'Model setup', hint: 'What to improve and over which periods' },
+  records: { label: 'Uploaded records', hint: 'The rows received from your files' },
 };
 
 export default function ViewRail({ focus, onFocus }: { focus: boolean; onFocus: () => void }) {
-  const { tab } = useParams<{ tab: string }>();
+  const current = useTab();
   const navigate = useNavigate();
-  const { activeBatchId } = useStore();
+  const { activeBatchId, setTableWorkspaceViewMode } = useStore();
   const { dataRows, scenarioCount, forecastCount } = useWorkspaceProgress();
-  const current = VIEW_OF_TAB[tab ?? 'conversation'] ?? 'table';
 
-  const count: Record<string, number> = {
+  const count: Partial<Record<View, number>> = {
     results: scenarioCount,
     scenarios: scenarioCount,
     forecast: forecastCount,
@@ -77,7 +67,7 @@ export default function ViewRail({ focus, onFocus }: { focus: boolean; onFocus: 
               title={empty ? `${v.label} — fills in as you work` : v.hint}
               data-testid={`view-${v.id}`}
               className={`v-ri ${on ? 'on' : ''} ${empty && !on ? 'empty' : ''}`}
-              onClick={() => navigate(`/dashboard/${v.route}${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
+              onClick={() => { if (v.id === 'table') setTableWorkspaceViewMode('grid'); navigate(viewPath(v.id, activeBatchId)); }}
             >
               <span className="ic"><Icon /></span>
               <span className="l">{v.label}</span>

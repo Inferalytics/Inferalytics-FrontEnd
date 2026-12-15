@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { useParams } from 'react-router-dom';
 import { useStore } from '../../store/useStore';
 import { useSwap } from '../../lib/motion';
+import { useTab } from '../../lib/links';
 import { toast } from '../v4/Toast';
 import VisualTableWorkspace from './panels/VisualTableWorkspace';
 import SetupPanel from './panels/SetupPanel';
@@ -12,22 +12,22 @@ import WorldModelPage from './panels/WorldModelPage';
 import ForecastPage from './panels/ForecastPage';
 import ScenariosPage from './panels/ScenariosPage';
 
-/** Rail order, so switching views animates in the direction you moved. */
-const VIEW_ORDER = ['conversation', 'world-model', 'learning', 'forecast', 'dimensions', 'scenarios', 'setup', 'batch'] as const;
+/** Tab order, so switching views animates in the direction you moved. */
+const VIEW_ORDER = ['table', 'results', 'scenarios', 'forecast', 'structure', 'optimiser', 'setup', 'records'] as const;
 
 export default function CenterPanel() {
-  const { tab } = useParams<{ tab: string }>();
+  const tab = useTab();
   const activeBatchId = useStore(s => s.activeBatchId);
   const triggerToast = (msg: string) => toast(msg);
 
   // A new view rises in (or drops in when going back up the rail); a new workspace fades up
   const viewRef = useRef<HTMLDivElement>(null);
-  useSwap(viewRef, tab ?? 'conversation', VIEW_ORDER);
+  useSwap(viewRef, tab, VIEW_ORDER);
   useSwap(viewRef, activeBatchId);
 
-  const isConversation = !tab || tab === 'conversation';
+  const isConversation = tab === 'table';
   // views that manage their own scrolling and side panels
-  const fullBleed = isConversation || !['forecast', 'setup', 'batch', 'blueprint'].includes(tab);
+  const fullBleed = !['forecast', 'setup', 'records'].includes(tab);
 
   return (
     <div className={`flex-1 h-full min-h-0 relative ${
@@ -42,13 +42,13 @@ export default function CenterPanel() {
             triggerToast={triggerToast}
           />
         )}
-        {(tab === 'dimensions' || tab === 'ecr-build' || tab === 'ecr-batch') && <BuildPanel />}
-        {(tab === 'scenarios' || tab === 'ips-engine') && <OptimisePanel />}
-        {tab === 'world-model' && <WorldModelPage />}
+        {tab === 'structure' && <BuildPanel />}
+        {tab === 'optimiser' && <OptimisePanel />}
+        {tab === 'results' && <WorldModelPage />}
         {tab === 'forecast' && <ForecastPage />}
-        {tab === 'learning' && <ScenariosPage />}
-        {tab === 'batch' && <BatchPanel />}
-        {(tab === 'setup' || tab === 'blueprint') && <SetupPanel />}
+        {tab === 'scenarios' && <ScenariosPage />}
+        {tab === 'records' && <BatchPanel />}
+        {tab === 'setup' && <SetupPanel />}
       </div>
     </div>
   );

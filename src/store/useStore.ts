@@ -658,6 +658,7 @@ let runningSync: { batchId: string; at: number; done: Promise<void> } | null = n
 export const useStore = create<GlobalState>()(persist((set, get) => ({
   screen: 1,
   batches: INITIAL_BATCHES,
+  batchesLoaded: false,
   activeBatchId: '',
   model: 'auto',
   conversation: INITIAL_CONVERSATION,
@@ -1060,18 +1061,22 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
   fetchBatchesFromApi: async () => {
     try {
       const res = await api.listBatches();
-      if (res?.data?.batches?.length > 0) {
+      // an empty list is an answer too: it clears workspaces deleted elsewhere
+      if (Array.isArray(res?.data?.batches)) {
         const currentActiveId = get().activeBatchId;
         const fetchedBatches = res.data.batches.map((b) => ({
           id: b.batch_id,
           name: b.batch_name,
           status: (b.batch_id === currentActiveId ? 'active' : 'idle') as 'active' | 'idle' | 'archived',
+          createdAt: b.created_at,
         }));
         // Which one is open is decided by the address, never by this list
         set({ batches: fetchedBatches });
       }
     } catch (err) {
       console.warn('Backend batches not available, using local batches:', err);
+    } finally {
+      if (!get().batchesLoaded) set({ batchesLoaded: true });
     }
   },
 
@@ -1082,6 +1087,7 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
         id: res.data.batch_id,
         name: res.data.batch_name,
         status: 'active' as const,
+        createdAt: res.data.created_at ?? new Date().toISOString(),
       };
 
       // Call POST /batching/switch so the backend activates the newly created batch workspace
@@ -1373,19 +1379,19 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
 
       // ── Step 2: Show IPS Engine Results (2.5 s) ─────────────────────────────
       opts.triggerToast?.('Step 2 / 3 — IPS Optimisation complete ✓');
-      opts.navigate(`/dashboard/ips-engine${batchQuery}`);
+      opts.navigate(`/dashboard/optimiser${batchQuery}`);
       await delay(IPS_HOLD);
 
       // ── Step 3: World Model page ─────────────────────────────────────────────
       opts.triggerToast?.('Step 3 / 3 — World Model ready!');
-      opts.navigate(`/dashboard/world-model${batchQuery}`);
+      opts.navigate(`/dashboard/results${batchQuery}`);
 
       // ── If more than one scenario exists, slide to Compare view ─────────────
       const totalScenarios = get().worldModels.filter(wm => wm.batch_id === batchId).length;
       if (totalScenarios > 1) {
         setTimeout(() => {
           opts.triggerToast?.('Showing scenario comparison…');
-          opts.navigate(`/dashboard/world-model${batchQuery}${batchSep}view=compare`);
+          opts.navigate(`/dashboard/results${batchQuery}${batchSep}view=compare`);
         }, 2500);
       }
     } catch (err: any) {

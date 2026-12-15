@@ -15,6 +15,7 @@ export function Menu({
   className = '',
   open: controlledOpen,
   onOpenChange,
+  placement = 'down',
 }: {
   trigger: (props: { open: boolean; toggle: () => void }) => React.ReactNode;
   children: (close: () => void) => React.ReactNode;
@@ -23,6 +24,8 @@ export function Menu({
   className?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** 'up' opens above the trigger, for triggers near the bottom of the window */
+  placement?: 'down' | 'up';
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlledOpen ?? innerOpen;
@@ -30,7 +33,7 @@ export function Menu({
   const ref = useRef<HTMLDivElement>(null);
   const presence = usePresence(open || null, 140);
   const popRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -40,6 +43,11 @@ export function Menu({
       const w = Math.min(width, window.innerWidth - 16);
       const want = align === 'right' ? r.right - w : r.left;
       const left = Math.max(8, Math.min(want, window.innerWidth - w - 8));
+      if (placement === 'up') {
+        const bottom = window.innerHeight - r.top + 6;
+        setPos({ left, bottom, maxHeight: Math.max(160, r.top - 14) });
+        return;
+      }
       const top = r.bottom + 6;
       setPos({ left, top, maxHeight: Math.max(160, window.innerHeight - top - 8) });
     };
@@ -47,7 +55,7 @@ export function Menu({
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
-  }, [open, align, width]);
+  }, [open, align, width, placement]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +79,7 @@ export function Menu({
           ref={popRef}
           role="menu"
           className={`v-pop ${presence.closing ? 'closing' : ''}`}
-          style={{ position: 'fixed', zIndex: 70, width: Math.min(width, window.innerWidth - 16), left: pos.left, top: pos.top, maxHeight: pos.maxHeight, overflowY: 'auto' }}
+          style={{ position: 'fixed', zIndex: 70, width: Math.min(width, window.innerWidth - 16), left: pos.left, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight, overflowY: 'auto' }}
         >
           {children(() => setOpen(false))}
         </div>,

@@ -1,394 +1,217 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Sparkles, RotateCw, Pin, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, BarChart3, FileText, Lock, MessageSquare, Network, Settings2, Table2, X } from 'lucide-react';
 import { useStore } from '../../../store/useStore';
-import { directBezier } from './bezierUtils';
+import { usePresence } from '../../../lib/motion';
+import { useGo } from '../../../lib/links';
+import { AskButton } from '../../v4/AskButton';
+import { parsePeriod } from '../../../lib/periods';
+import { growthOf, tableModel, type TableRow } from '../../../lib/tableModel';
+import { STATUS_LABEL } from '../../../lib/datasetDesign';
+import DraggableCanvas, { type CanvasEdge, type CanvasNode } from '../../v4/DraggableCanvas';
+import { treeRows } from '../../v4/ResultsViews';
+import { fmtNum, fmtPct } from '../../v4/format';
 
-const CARD_W = 210;
+type SNode = CanvasNode & { kind: 'group' | 'input' | 'derived'; title: string; note: string; row?: TableRow };
+const W = 220, H = 60, GAP = 14;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-const CARD_H     = 132;
-const GAP        = 28;
-const TOP_OFFSET = 12;
-
-interface Line { x1: number; y1: number; x2: number; y2: number }
-
+/** Structure: the rows of the table, how they feed each other, and the growth already in the data. */
 export default function BuildPanel() {
-  const { relationships, toggleRelationshipConfirmed, growthRates, setup, scenarios, activeBatchId, dataBatchId } = useStore();
-  // Only show growth rates that were loaded for the current batch
-  const batchGrowthRates = dataBatchId === activeBatchId ? growthRates : [];
-  const navigate = useNavigate();
+  const go = useGo();
+  const { datasetDesign, records, activeBatchId, worldModels, syncing } = useStore();
+  const rowsHere = records?.batchId === activeBatchId ? records.rows : null;
+  const model = useMemo(() => tableModel(datasetDesign, rowsHere ?? []), [datasetDesign, rowsHere]);
+  const [open, setOpen] = useState<{ batch: string; id: string } | null>(null);
+  const openRow = (open?.batch === activeBatchId && model?.rows.find(r => r.id === open.id)) || null;
+  const panel = usePresence(openRow, 200, (a, b) => a?.id === b?.id);
 
-  // Real dimensions derived from the actual uploaded batch's parameters/segments
-  const DIMENSIONS = React.useMemo(() => {
-    const items: { id: string; name: string; type: 'numeric' | 'categorical' | 'date'; samples: string[]; status: 'ok' | 'busy' }[] = [
-      { id: 'qtr', name: setup.timeGranularity || 'Quarter', type: 'date', samples: [], status: 'ok' },
-    ];
-    setup.parameters.forEach((param, pIdx) => {
-      items.push({ id: `param-${pIdx}`, name: param, type: 'numeric', samples: [], status: 'ok' });
-    });
-    setup.segments.forEach((seg, sIdx) => {
-      items.push({ id: `seg-${sIdx}`, name: seg, type: 'categorical', samples: [], status: 'ok' });
-    });
-    return items;
-  }, [setup.timeGranularity, setup.parameters, setup.segments]);
+  // Rows that the latest scenario has a result for link to it
+  const solved = useMemo(() => {
+    const latest = worldModels.filter(w => w.batch_id === activeBatchId).sort((a, b) => b.scenario_number - a.scenario_number)[0];
+    return new Map((latest?.world_model_tree ? treeRows(latest.world_model_tree) : []).map(r => [r.label, r]));
+  }, [worldModels, activeBatchId]);
 
-  const ecrAssets: { id: string; name: string; desc: string; details: string }[] = React.useMemo(() => [
-    ...(setup.sources.length > 0 ? [{
-      id: 'model',
-      name: 'Data Model',
-      desc: 'Underlying uploaded files',
-      details: setup.sources.map(s => `${s.name} (${s.fields} fields, ${s.rows.toLocaleString()} rows)`).join('; '),
-    }] : []),
-    ...(scenarios.length > 0 ? [{
-      id: 'sim_history',
-      name: 'Simulation History',
-      desc: 'Scenario runs for this batch',
-      details: scenarios.map(s => `${s.label}: revenue ${s.revenue}, EGR ${s.egr}`).join('; '),
-    }] : []),
-  ], [setup.sources, scenarios]);
-
-  const [selectedId, setSelectedId]   = useState<string>('');
-  const [positions,  setPositions]    = useState<{ x: number; y: number }[]>([]);
-  const [lines,      setLines]        = useState<Line[]>([]);
-  const [drag, setDrag] = useState<{ idx: number; ox: number; oy: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [expandedEcrAsset, setExpandedEcrAsset] = useState<string | null>(null);
-
-  const canvasRef   = useRef<HTMLDivElement>(null);
-  const rightColRef = useRef<HTMLDivElement>(null);
-  const rowRefs     = useRef<(HTMLTableRowElement | null)[]>([]);
-
-  // Resync layout state whenever the real dimension count changes
-  useEffect(() => {
-    setPositions(DIMENSIONS.map((_, i) => ({ x: 0, y: TOP_OFFSET + i * (CARD_H + GAP) })));
-    setSelectedId(prev => (DIMENSIONS.some(d => d.id === prev) ? prev : (DIMENSIONS[0]?.id ?? '')));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [DIMENSIONS.length]);
-
-  // ── Measure SVG lines from card right-edge → row centre ──────────────────
-  const measureLines = useCallback(() => {
-    if (!canvasRef.current || !rightColRef.current) return;
-    const canvasRect   = canvasRef.current.getBoundingClientRect();
-    const rightX       = (rightColRef.current.getBoundingClientRect().left - canvasRect.left) / zoom;
-
-    const next: Line[] = DIMENSIONS.map((_, i) => {
-      const pos  = positions[i];
-      if (!pos) return { x1: 0, y1: 0, x2: rightX, y2: 0 };
-      const x1   = pos.x + CARD_W;
-      const y1   = pos.y + CARD_H / 2;
-
-      const rowEl = rowRefs.current[i];
-      let y2 = y1;
-      if (rowEl) {
-        const rr = rowEl.getBoundingClientRect();
-        y2 = (rr.top - canvasRect.top + rr.height / 2) / zoom;
-      }
-      return { x1, y1, x2: rightX, y2 };
-    });
-    setLines(next);
-  }, [positions, zoom]);
-
-  useEffect(() => {
-    const af = requestAnimationFrame(measureLines);
-    const t  = setTimeout(measureLines, 300);
-    window.addEventListener('resize', measureLines);
-    return () => { cancelAnimationFrame(af); clearTimeout(t); window.removeEventListener('resize', measureLines); };
-  }, [measureLines]);
-
-  // ── Drag handlers ─────────────────────────────────────────────────────────
-  const handleMouseDown = (e: React.MouseEvent, idx: number) => {
-    e.preventDefault();
-    setDrag({ idx, ox: e.clientX / zoom - positions[idx].x, oy: e.clientY / zoom - positions[idx].y });
-  };
-
-  useEffect(() => {
-    if (!drag) return;
-
-    const onMove = (e: MouseEvent) => {
-      const maxX = (canvasRef.current?.offsetWidth ?? CARD_W) - CARD_W;
-      setPositions(prev => {
-        const next = [...prev];
-        next[drag.idx] = {
-          x: Math.min(Math.max(0, e.clientX / zoom - drag.ox), maxX),
-          y: Math.max(0, e.clientY / zoom - drag.oy),
-        };
-        return next;
+  const { nodes, edges } = useMemo(() => {
+    const ns: SNode[] = [], es: CanvasEdge[] = [];
+    if (!model) return { nodes: ns, edges: es };
+    const inputs = model.rows.filter(r => !r.derived), derived = model.rows.filter(r => r.derived);
+    const groups = [...new Set(inputs.map(r => r.group))];
+    const note = (r: TableRow) => r.formula ? `= ${r.formula}` : [r.unit, !r.optimised && 'context only'].filter(Boolean).join(' · ') || 'Input';
+    let y = 0;
+    groups.forEach(g => {
+      const mine = inputs.filter(r => r.group === g);
+      const top = y;
+      mine.forEach(r => {
+        ns.push({ id: r.id, kind: 'input', x: 290, y, w: W, h: H, label: r.name, title: r.name, note: note(r), row: r });
+        es.push({ from: `g:${g}`, to: r.id, color: '#C5D0E3', width: 1.4 });
+        y += H + GAP;
       });
+      ns.push({ id: `g:${g}`, kind: 'group', x: 0, y: (top + y - GAP - H) / 2, w: W, h: H, label: `Group ${g}`, title: g, note: `${mine.length} row${mine.length === 1 ? '' : 's'}` });
+      y += GAP;
+    });
+    // Calculated rows sit to the right of what they are calculated from
+    const depth = new Map<string, number>(inputs.map(r => [r.id, 0]));
+    const byId = new Map(model.rows.map(r => [r.id, r]));
+    const depthOf = (r: TableRow, seen: string[] = []): number => {
+      if (depth.has(r.id)) return depth.get(r.id)!;
+      if (seen.includes(r.id)) return 1;
+      const d = 1 + Math.max(0, ...r.inputs.map(i => byId.get(i)).filter(x => !!x).map(x => depthOf(x!, [...seen, r.id])));
+      depth.set(r.id, d);
+      return d;
     };
-    const onUp = () => setDrag(null);
+    const taken = new Map<number, number>();
+    derived.map(r => ({ r, d: depthOf(r) })).sort((a, b) => a.d - b.d).forEach(({ r, d }) => {
+      const from = r.inputs.map(i => ns.find(n => n.id === i)).filter(n => !!n);
+      const want = from.length ? from.reduce((a, n) => a + n!.y, 0) / from.length : 0;
+      const at = Math.max(want, taken.get(d) ?? -Infinity);
+      taken.set(d, at + H + GAP);
+      ns.push({ id: r.id, kind: 'derived', x: 290 + d * 290, y: at, w: W, h: H, label: `${r.name}, calculated`, title: r.name, note: note(r), row: r });
+      from.forEach(n => es.push({ from: n!.id, to: r.id, color: '#7FA9E0', width: 2 }));
+    });
+    return { nodes: ns, edges: es };
+  }, [model]);
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-  }, [drag, zoom]);
+  if (!model) {
+    return syncing && !rowsHere ? (
+      <div className="v-stg flex-1 flex items-center justify-center py-20" style={{ animationDelay: '150ms' }} role="status" aria-label="Loading structure"><span className="v-spin" style={{ width: 24, height: 24, borderWidth: 3 }} /></div>
+    ) : (
+      <div className="flex-1 flex flex-col items-center justify-center text-center py-20 gap-2" data-testid="structure-empty">
+        <div className="w-12 h-12 rounded-xl bg-tint text-btn grid place-items-center mb-1"><Network className="h-6 w-6" /></div>
+        <div className="text-[17px] font-semibold text-ink">No structure yet</div>
+        <p className="text-[13.5px] text-ink-muted max-w-sm">Describe your table in the conversation or start from a file. Its rows, and how they feed each other, show up here.</p>
+        <button className="v-btn primary mt-2" onClick={() => go('table')}>Go to the table<ArrowRight /></button>
+      </div>
+    );
+  }
 
-  const canvasHeight = Math.max(
-    560,
-    ...positions.map(p => p.y + CARD_H + 24)
-  );
+  const yearly = model.periods.length > 0 && parsePeriod(model.periods[0].key)?.type === 'yearly';
+  const derivedCount = model.rows.filter(r => r.derived).length;
+  const select = (id: string) => setOpen({ batch: activeBatchId, id });
 
   return (
-    <div className="flex flex-col gap-4 animate-float-up w-full pt-6">
-      <div className="w-full overflow-x-auto no-scrollbar pb-4 relative">
-        <div className="flex gap-6 relative min-w-[860px]">
-
-          {/* Zoom controls */}
-          <div className="absolute bottom-4 left-4 z-30 flex items-center gap-1 bg-white/90 backdrop-blur-md border border-warm-border p-1.5 rounded-xl shadow-md select-none font-sans">
-            <button
-              type="button"
-              onClick={() => setZoom(z => Math.max(0.5, z - 0.1))}
-              className="h-6 w-6 rounded bg-secondary hover:bg-muted text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors"
-              title="Zoom Out"
-            >
-              -
-            </button>
-            <span className="text-[10px] font-mono font-bold text-warm-muted px-1 min-w-[36px] text-center">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom(z => Math.min(1.5, z + 0.1))}
-              className="h-6 w-6 rounded bg-secondary hover:bg-muted text-warm-text font-bold text-[13px] flex items-center justify-center cursor-pointer transition-colors"
-              title="Zoom In"
-            >
-              +
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(1)}
-              className="ml-1 px-1.5 py-0.5 rounded bg-brand-indigo/10 hover:bg-brand-indigo/15 text-brand-indigo font-bold text-[9px] uppercase cursor-pointer transition-colors"
-              title="Reset Zoom"
-            >
-              Reset
-            </button>
+    <div className="flex h-full min-h-0" data-testid="structure-view">
+      <div className="v-end flex-1 min-w-0 overflow-y-auto custom-scrollbar px-5 pt-4 pb-10 flex flex-col gap-4 [&>*]:shrink-0" style={{ containerType: 'inline-size' }}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="v-h">Structure</h2>
+            <div className="v-sec-s mt-0.5">
+              {model.rows.length} rows over {model.periods.length} {yearly ? 'years' : 'periods'}
+              {derivedCount > 0 && ` · ${derivedCount} calculated from the others`}
+            </div>
           </div>
-
-          {/* Draggable canvas */}
-          <div
-            ref={canvasRef}
-            className="relative shrink-0 w-[260px] origin-top-left transition-transform duration-100"
-            style={{ height: canvasHeight, transform: `scale(${zoom})` }}
-          >
-          {/* SVG connector lines */}
-          <svg
-            className="absolute inset-0 pointer-events-none z-10 overflow-visible"
-            style={{ width: '100%', height: '100%' }}
-            overflow="visible"
-          >
-            {lines.map((ln, i) => {
-              const isActive = DIMENSIONS[i]?.id === selectedId;
-              return (
-                <g key={i}>
-                  <path
-                    d={directBezier(ln.x1, ln.y1, ln.x2, ln.y2)}
-                    stroke={isActive ? '#FF5A1F' : '#C2BDB7'}
-                    strokeWidth={isActive ? 2.2 : 1.4}
-                    fill="none"
-                    strokeDasharray={isActive ? '6 4' : '4 6'}
-                    className={isActive ? 'animate-marching-ants' : undefined}
-                    style={{ transition: 'stroke 0.25s' }}
-                  />
-                  <circle cx={ln.x1} cy={ln.y1} r={isActive ? 4 : 3}
-                    fill={isActive ? '#FF5A1F' : '#C2BDB7'}
-                    style={{ transition: 'fill 0.2s' }}
-                  />
-                  <circle cx={ln.x2} cy={ln.y2} r={isActive ? 4 : 2.5}
-                    fill={isActive ? '#FFF2EE' : '#F5F3F0'}
-                    stroke={isActive ? '#FF5A1F' : '#C2BDB7'}
-                    strokeWidth={isActive ? 1.8 : 1.2}
-                    style={{ transition: 'stroke 0.2s' }}
-                  />
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Dimension cards */}
-          {DIMENSIONS.map((d, i) => {
-            const isSelected = d.id === selectedId;
-            const pos = positions[i];
-            if (!pos) return null;
-            return (
-              <div
-                key={d.id}
-                onMouseDown={(e) => handleMouseDown(e, i)}
-                onClick={() => setSelectedId(prev => prev === d.id ? '' : d.id)}
-                className={`absolute bg-white border rounded-2xl shadow-sm overflow-hidden flex flex-col transition-shadow duration-200 select-none ${
-                  drag?.idx === i ? 'cursor-grabbing shadow-lg z-30' : 'cursor-grab z-20'
-                } ${
-                  isSelected
-                    ? 'border-brand-indigo ring-2 ring-brand-indigo/20 shadow-md'
-                    : 'border-warm-border hover:shadow-md hover:border-warm-text/20'
-                }`}
-                style={{ left: pos.x, top: pos.y, width: CARD_W }}
-              >
-                <div className="p-3 pb-2 flex flex-col gap-1 font-sans">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[12px] font-bold text-warm-text">{d.name}</span>
-                    {d.id === 'reg' && <Pin className="h-3.5 w-3.5 text-amber-warm shrink-0 fill-current" />}
-                  </div>
-                  <span className={`w-fit text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase ${
-                    d.type === 'numeric'     ? 'bg-lavender/30 text-brand-indigo' :
-                    d.type === 'categorical' ? 'bg-amber-warm-light text-amber-warm' :
-                                              'bg-sage-light text-sage'
-                  }`}>{d.type}</span>
-                </div>
-
-                <div className="px-3 pb-3 flex flex-col gap-0.5 border-b border-warm-border/30">
-                  {d.samples.map((s, si) => (
-                    <span key={si} className="text-[11px] font-mono text-warm-muted leading-tight">{s}</span>
-                  ))}
-                </div>
-
-                <div className="px-3 py-1.5 bg-warm-bg/40 flex items-center gap-1.5">
-                  {d.status === 'ok' ? (
-                    <><span className="h-1.5 w-1.5 rounded-full bg-sage animate-pulse shrink-0" /><span className="text-[10px] font-mono text-warm-muted">Vectorised ✓</span></>
-                  ) : (
-                    <><RotateCw className="h-3 w-3 text-amber-warm animate-spin shrink-0" /><span className="text-[10px] font-mono text-amber-warm">Vectorising...</span></>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button className="v-btn ghost sm" onClick={() => go('records')}><FileText />Uploaded records</button>
+            <button className="v-btn ghost sm" onClick={() => go('setup')}><Settings2 />Setup</button>
+            <button className="v-btn primary sm" onClick={() => go('optimiser')}>Open optimiser<ArrowRight /></button>
+          </div>
         </div>
 
-        {/* ── Right: Growth Rates + Relationships ────────────────── */}
-        <div ref={rightColRef} className="flex-1 max-w-[580px] mx-auto flex flex-col gap-4 z-20 min-w-0">
+        <DraggableCanvas<SNode>
+          layoutKey={`structure:${activeBatchId}`}
+          nodes={nodes}
+          edges={edges}
+          selectedId={openRow?.id}
+          height={420}
+          label="How the rows feed each other"
+          onOpen={n => { if (!n.row) return 'stay'; select(n.row.id); }}
+          renderNode={(n, { selected }) => (
+            <>
+              <rect className="box" width={n.w} height={n.h} rx={9} fill={n.kind === 'group' ? '#F4F7FC' : '#fff'} stroke={selected ? '#1076E1' : '#C5D0E3'} strokeWidth={selected ? 2 : 1} strokeDasharray={n.row && !n.row.optimised && n.kind === 'input' ? '5 4' : undefined} />
+              {n.kind === 'derived' && <rect width={4} height={n.h - 16} x={0} y={8} rx={2} fill="#1076E1" />}
+              <text x={12} y={25} fontSize="12.5" fontWeight={700} fill="#0D1640">{clip(n.title, 28)}</text>
+              <text x={12} y={44} fontSize="11.5" fill="#6F7A97">{clip(n.note, 33)}</text>
+            </>
+          )}
+        />
 
-          {/* Growth Rates table */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-warm-border bg-gradient-to-r from-white to-warm-bg/25 flex items-center justify-between font-sans">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-brand-indigo" />
-                <span className="text-[12.5px] font-bold text-warm-text">Pre-calculated Growth Rates</span>
-              </div>
-              <span className="text-[9.5px] font-mono text-warm-muted">from uploaded batch data</span>
-            </div>
-
-            <table className="w-full text-left border-collapse text-[11.5px] font-mono">
+        <div className="v-card overflow-hidden" data-testid="growth-table">
+          <div className="px-4 pt-3 pb-2">
+            <div className="v-sec-h">Growth already in the data</div>
+            <div className="v-sec-s">From the first to the last filled period, before any goal. Click a row for details.</div>
+          </div>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-[13px] tabular-nums">
               <thead>
-                <tr className="bg-warm-bg/60 text-warm-muted font-sans font-bold border-b border-warm-border text-[11px]">
-                  <th className="p-2.5 pl-4">Segment</th>
-                  <th className="p-2.5">Q1</th><th className="p-2.5">Q2</th><th className="p-2.5">Q3</th>
-                  <th className="p-2.5">Q4 (proj.)</th>
-                  <th className="p-2.5 pr-4">YoY</th>
+                <tr className="text-[12px] text-faint border-y border-line2 bg-[#F8FAFD]">
+                  <th className="text-left font-semibold px-4 py-2 sticky left-0 bg-[#F8FAFD] min-w-[170px]">Row</th>
+                  {model.periods.map(p => <th key={p.key} className="text-right font-semibold px-3 py-2 whitespace-nowrap">{p.label}</th>)}
+                  <th className="text-right font-semibold px-3 py-2 whitespace-nowrap">Total</th>
+                  <th className="text-right font-semibold px-4 py-2 whitespace-nowrap">Per {yearly ? 'year' : 'period'}</th>
                 </tr>
               </thead>
               <tbody>
-                {batchGrowthRates.map((gr, gi) => (
-                  <tr
-                    key={gi}
-                    ref={el => { rowRefs.current[gi] = el; }}
-                    className={`border-b border-warm-border/40 transition-colors ${
-                      gi < DIMENSIONS.length && DIMENSIONS[gi]?.id === selectedId
-                        ? 'bg-lavender/15'
-                        : 'hover:bg-warm-bg/15'
-                    }`}
-                  >
-                    <td className="p-2.5 pl-4 font-sans font-semibold text-warm-text">{gr.segment}</td>
-                    <td className="p-2.5 text-warm-muted">{gr.q1}</td>
-                    <td className="p-2.5 text-warm-muted">{gr.q2}</td>
-                    <td className="p-2.5 text-warm-muted">{gr.q3}</td>
-                    <td className="p-2.5 font-semibold text-brand-indigo">{gr.q4Proj}</td>
-                    <td className={`p-2.5 font-bold pr-4 ${gr.yoy.startsWith('+') ? 'text-sage' : 'text-destructive'}`}>{gr.yoy}</td>
-                  </tr>
-                ))}
+                {model.rows.map(r => {
+                  const g = growthOf(r.values);
+                  const tone = (v: number) => (v >= 0 ? 'text-btn' : 'text-[#B8561F]');
+                  return (
+                    <tr key={r.id} className={`border-t border-line2 first:border-t-0 cursor-pointer hover:bg-[#F8FAFD] ${openRow?.id === r.id ? 'bg-tint' : ''}`} onClick={() => select(r.id)}>
+                      <td className="px-4 py-2 sticky left-0 bg-inherit text-ink"><button className="text-left font-medium cursor-pointer" onClick={e => { e.stopPropagation(); select(r.id); }}>{r.name}</button>{r.derived && <span className="text-faint text-[12px]"> · calculated</span>}</td>
+                      {r.values.map((v, i) => <td key={model.periods[i].key} className="px-3 py-2 text-right text-ink-muted">{v == null ? '—' : fmtNum(v)}</td>)}
+                      <td className={`px-3 py-2 text-right font-semibold ${g ? tone(g.total) : 'text-faint'}`}>{g ? fmtPct(g.total) : '—'}</td>
+                      <td className={`px-4 py-2 text-right ${g?.perPeriod != null ? tone(g.perPeriod) : 'text-faint'}`}>{g?.perPeriod != null ? fmtPct(g.perPeriod) : '—'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-
-            <div className="px-4 py-2.5 bg-warm-bg/30 border-t border-warm-border/60 flex items-center justify-between text-[10.5px]">
-              <span className="text-warm-muted">Baseline growth · {batchGrowthRates.length} segment{batchGrowthRates.length === 1 ? '' : 's'} shown</span>
-              <span className="text-brand-indigo font-sans font-semibold hover:underline cursor-pointer">Expand all →</span>
-            </div>
-          </div>
-
-          {/* ECR World Model Assets */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden font-sans">
-            <div className="px-4 py-3 border-b border-warm-border bg-gradient-to-r from-white to-warm-bg/25 flex items-center justify-between">
-              <span className="text-[12.5px] font-bold text-warm-text">ECR World Model Assets</span>
-              <span className="text-[9.5px] font-mono text-brand-indigo bg-lavender/30 px-2.5 py-0.5 rounded-full font-bold">{ecrAssets.length} active</span>
-            </div>
-            <div className="p-3 flex flex-col gap-2 max-h-[300px] overflow-y-auto custom-scrollbar">
-              {ecrAssets.length === 0 && (
-                <div className="text-[10.5px] text-warm-muted italic p-3 border border-dashed border-warm-border rounded-xl text-center">
-                  No ECR assets yet. Upload data to populate the Data Model.
-                </div>
-              )}
-              {ecrAssets.map((asset) => {
-                const isExpanded = expandedEcrAsset === asset.id;
-                return (
-                  <div key={asset.id} className="flex flex-col border border-warm-border/50 rounded-xl bg-warm-bg/20 overflow-hidden transition-all duration-200 shrink-0">
-                    <div
-                      onClick={() => setExpandedEcrAsset(isExpanded ? null : asset.id)}
-                      className="p-2.5 flex items-center justify-between cursor-pointer hover:bg-white transition-colors"
-                    >
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[11.5px] font-bold text-warm-text">{asset.name}</span>
-                        <span className="text-[9.5px] text-warm-muted truncate">{asset.desc}</span>
-                      </div>
-                      <span className="text-[10px] text-brand-indigo font-semibold hover:underline select-none">
-                        {isExpanded ? 'Collapse' : 'Inspect'}
-                      </span>
-                    </div>
-                    {isExpanded && (
-                      <div className="p-3 border-t border-warm-border/40 bg-white text-[11px] text-warm-muted leading-relaxed font-sans animate-float-up">
-                        {asset.details}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Drafted Relationships */}
-          <div className="bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden font-sans">
-            <div className="px-4 py-3 border-b border-warm-border bg-gradient-to-r from-white to-warm-bg/25 flex items-center justify-between">
-              <span className="text-[12.5px] font-bold text-warm-text">Drafted Relationships</span>
-              <span className="text-[9.5px] font-mono text-warm-muted">{relationships.length} connection{relationships.length === 1 ? '' : 's'} · confirm to lock</span>
-            </div>
-            <div className="p-3 grid grid-cols-2 gap-2">
-              {relationships.length === 0 && (
-                <div className="col-span-2 text-[10.5px] text-warm-muted italic p-3 border border-dashed border-warm-border rounded-xl text-center">
-                  No relationships drafted yet.
-                </div>
-              )}
-              {relationships.map((rel, ri) => (
-                <div key={ri} className="flex items-start gap-2 p-2.5 rounded-xl bg-warm-bg/40 border border-warm-border/60 hover:bg-white transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={rel.confirmed}
-                    onChange={() => toggleRelationshipConfirmed(ri)}
-                    className="rounded border-warm-border text-brand-indigo h-3.5 w-3.5 cursor-pointer mt-0.5 shrink-0"
-                  />
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-warm-text">
-                      <span>{rel.a}</span>
-                      <span className="text-brand-indigo font-mono font-bold">{rel.op}</span>
-                      <span>{rel.b}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[9px] text-warm-muted truncate">({rel.note})</span>
-                      <span className={`text-[7.5px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0 ${
-                        rel.confirmed ? 'bg-sage-light text-sage' : 'bg-amber-warm-light text-amber-warm'
-                      }`}>{rel.confirmed ? 'confirmed' : 'review'}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="px-3 pb-3">
-              <button
-                onClick={() => navigate('/dashboard/ecr-batch')}
-                className="w-full py-2 bg-brand-indigo hover:opacity-90 text-white rounded-xl text-[12px] font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                Construct Optimization Matrix <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
           </div>
         </div>
       </div>
-     </div>
+
+      {panel.shown && (() => {
+        const r = panel.shown;
+        const g = growthOf(r.values);
+        const result = solved.get(r.name);
+        const feeds = model.rows.filter(o => o.inputs.includes(r.id));
+        const from = r.inputs.map(i => model.rows.find(o => o.id === i)).filter(o => !!o);
+        return (
+          <aside className={`v-insp ${panel.closing ? 'closing' : ''} w-[340px] max-w-full shrink-0 border-l border-line bg-white flex flex-col min-h-0`} aria-label="Row details" data-testid={panel.closing ? undefined : 'structure-row'}>
+            <div className="h-[50px] shrink-0 flex items-center gap-2 pl-4 pr-2 border-b border-line2">
+              <b className="flex-1 truncate text-[14px]">{r.name}</b>
+              <button className="v-ib sm" onClick={() => setOpen(null)} aria-label="Close details"><X /></button>
+            </div>
+            <div key={r.id} className="v-fade-in flex-1 overflow-y-auto custom-scrollbar p-4 flex flex-col gap-4 text-[13px]">
+              <div className="text-ink-muted">In <b className="text-ink">{r.group}</b>{r.unit && <> · {r.unit}</>}{r.formula && <> · = {r.formula}</>}</div>
+              {g && <div>Grew <b className="tabular-nums">{fmtPct(g.total)}</b> over the table{g.perPeriod != null && <>, about {fmtPct(g.perPeriod)} a {yearly ? 'year' : 'period'}</>}.</div>}
+              {result ? (
+                <div className="rounded-[10px] border border-line px-3 py-2.5">
+                  <div className="v-label">Latest scenario</div>
+                  <div className="text-[15px] font-semibold tabular-nums mt-0.5">{fmtNum(result.original)} → {fmtNum(result.final)} <span className={result.fixed ? 'text-faint' : 'text-btn'}>{fmtPct(result.changePct)}</span></div>
+                  {result.fixed && <div className="text-[12px] text-ink-muted flex items-center gap-1 mt-0.5"><Lock className="h-3 w-3" />Locked, so it did not change</div>}
+                </div>
+              ) : !r.derived && !r.optimised && <div className="text-ink-muted">Context only: the optimiser leaves this row alone.</div>}
+              <div className="flex gap-2 flex-wrap">
+                {model.source === 'design' && <button className="v-btn sec sm" onClick={() => go('table', { row: r.name })}><Table2 />Show in the table</button>}
+                {result && <button className="v-btn sec sm" onClick={() => go('results', { row: r.name })} data-testid="structure-result"><BarChart3 />See its result</button>}
+                <AskButton className="v-btn ghost sm" icon={<MessageSquare />} message={`What drives ${r.name}?`} title={`Asks: What drives ${r.name}?`}>Ask about it</AskButton>
+              </div>
+              {from.length > 0 && <Linked title="Calculated from" rows={from as TableRow[]} onPick={select} />}
+              {feeds.length > 0 && <Linked title="Feeds" rows={feeds} onPick={select} />}
+              <div>
+                <div className="v-sec-h mb-1">Values</div>
+                <table className="w-full tabular-nums text-[12.5px]"><tbody>
+                  {r.values.map((v, i) => (
+                    <tr key={model.periods[i].key} className="border-t border-line2 first:border-t-0">
+                      <td className="py-1.5 text-ink-muted">{model.periods[i].label}</td>
+                      <td className="py-1.5 text-right font-semibold">{v == null ? '—' : fmtNum(v)}</td>
+                      <td className="py-1.5 pl-3 text-right text-faint">{r.statuses[i] ? STATUS_LABEL[r.statuses[i]!] : ''}</td>
+                    </tr>
+                  ))}
+                </tbody></table>
+              </div>
+            </div>
+          </aside>
+        );
+      })()}
+    </div>
+  );
+}
+
+function Linked({ title, rows, onPick }: { title: string; rows: TableRow[]; onPick: (id: string) => void }) {
+  return (
+    <div>
+      <div className="v-sec-h mb-1.5">{title}</div>
+      <div className="flex gap-1.5 flex-wrap">{rows.map(r => <button key={r.id} className="v-chip" onClick={() => onPick(r.id)}>{r.name}</button>)}</div>
     </div>
   );
 }

@@ -5,13 +5,195 @@ import { useNavigate } from 'react-router-dom';
 import { Message } from '../../types';
 
 const renderFormattedText = (content: string) => {
-  if (!content) return '';
-  const parts = content.split('**');
-  return parts.map((part, index) => {
-    if (index % 2 === 1) {
-      return <strong key={index} className="font-bold text-warm-text">{part}</strong>;
+  if (!content) return null;
+  const rawLines = content.split('\n');
+
+  const processInline = (text: string) => {
+    const boldParts = text.split(/\*\*(.*?)\*\*/g);
+    return boldParts.map((bPart, bIdx) => {
+      if (bIdx % 2 === 1) {
+        return <strong key={`b-${bIdx}`} className="font-bold text-warm-text">{bPart}</strong>;
+      }
+
+      const codeParts = bPart.split(/`([^`]+)`/g);
+      return codeParts.map((cPart, cIdx) => {
+        if (cIdx % 2 === 1) {
+          return (
+            <code key={`c-${cIdx}`} className="px-1.5 py-0.5 mx-0.5 rounded bg-warm-bg border border-warm-border text-[11px] font-mono text-brand-indigo font-semibold">
+              {cPart}
+            </code>
+          );
+        }
+        return cPart;
+      });
+    });
+  };
+
+  type Block =
+    | { type: 'code'; language?: string; text: string }
+    | { type: 'table'; headers: string[]; rows: string[][] }
+    | { type: 'h1'; text: string }
+    | { type: 'section-header'; text: string }
+    | { type: 'hr' }
+    | { type: 'bullet'; text: string }
+    | { type: 'paragraph'; text: string }
+    | { type: 'spacer' };
+
+  const blocks: Block[] = [];
+
+  const isAsciiBoxLine = (line: string) => {
+    const t = line.trim();
+    if (!t) return false;
+    if (/[┌└├│─┼┬┴┐┘═║╔╗╚╝╠╣╦╩╬]/.test(t)) return true;
+    if (/^[+|][-=_+]{3,}[+|]?$/.test(t)) return true;
+    if (/^\s*[|]?\s*(?:[↓⬇→←↑▲▼]|-->|==>|v|\|\s*v\s*\|)\s*[|]?\s*$/.test(t)) return true;
+    if (
+      t.startsWith('|') &&
+      (t.endsWith('|') ||
+        t.includes('| •') ||
+        t.includes('| -') ||
+        t.includes('INPUT:') ||
+        t.includes('VECTORISATION') ||
+        t.includes('STRATEGY') ||
+        t.includes('OUTPUT:') ||
+        t.includes('Baseline Total:') ||
+        t.includes('Flatten hierarchical') ||
+        t.includes('Identify bottom'))
+    ) {
+      return true;
     }
-    return part;
+    return false;
+  };
+
+  let i = 0;
+  while (i < rawLines.length) {
+    const raw = rawLines[i];
+    const trimmed = raw.trim();
+
+    // 1. Fenced code block ```
+    if (trimmed.startsWith('```')) {
+      const language = trimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      i++;
+      while (i < rawLines.length && !rawLines[i].trim().startsWith('```')) {
+        codeLines.push(rawLines[i]);
+        i++;
+      }
+      if (i < rawLines.length) i++; // skip closing ```
+      blocks.push({ type: 'code', language: language || 'text', text: codeLines.join('\n') });
+      continue;
+    }
+
+    // 2. Markdown table
+    if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < rawLines.length) {
+      const nextTrimmed = rawLines[i + 1].trim();
+      if (nextTrimmed.startsWith('|') && nextTrimmed.includes('---')) {
+        const headerCells = trimmed.split('|').slice(1, -1).map(c => c.trim());
+        const tableRows: string[][] = [];
+        i += 2;
+        while (i < rawLines.length && rawLines[i].trim().startsWith('|') && rawLines[i].trim().endsWith('|')) {
+          tableRows.push(rawLines[i].trim().split('|').slice(1, -1).map(c => c.trim()));
+          i++;
+        }
+        blocks.push({ type: 'table', headers: headerCells, rows: tableRows });
+        continue;
+      }
+    }
+
+    // 3. Unfenced ASCII diagram / pipeline box block
+    if (isAsciiBoxLine(raw)) {
+      const diagramLines: string[] = [];
+      while (
+        i < rawLines.length &&
+        (isAsciiBoxLine(rawLines[i]) ||
+          (!rawLines[i].trim() && i + 1 < rawLines.length && isAsciiBoxLine(rawLines[i + 1])))
+      ) {
+        diagramLines.push(rawLines[i]);
+        i++;
+      }
+      if (diagramLines.length > 0) {
+        blocks.push({ type: 'code', language: 'diagram', text: diagramLines.join('\n') });
+        continue;
+      }
+    }
+
+    // 4. Section headers like "6. FULL WORLD MODEL SUMMARY" or "### Header"
+    if (/^\d+\.\s+[A-Z0-9\s—–:-]{3,}$/.test(trimmed)) {
+      blocks.push({ type: 'section-header', text: trimmed });
+    } else if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
+      blocks.push({ type: 'hr' });
+    } else if (trimmed.startsWith('# ') || trimmed.startsWith('## ')) {
+      blocks.push({ type: 'h1', text: trimmed.replace(/^#+\s*/, '') });
+    } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
+      blocks.push({ type: 'bullet', text: trimmed.slice(2) });
+    } else if (!trimmed) {
+      blocks.push({ type: 'spacer' });
+    } else {
+      blocks.push({ type: 'paragraph', text: rawLines[i] });
+    }
+    i++;
+  }
+
+  return blocks.map((block, bIdx) => {
+    if (block.type === 'hr') return <hr key={`hr-${bIdx}`} className="my-2.5 border-warm-border/60" />;
+    if (block.type === 'spacer') return <div key={`sp-${bIdx}`} className="h-1" />;
+    if (block.type === 'code') {
+      return (
+        <div key={`code-${bIdx}`} className="my-2 rounded-xl border border-warm-border bg-[#F8FAFD] overflow-hidden shadow-2xs select-text">
+          {block.language && block.language !== 'text' && block.language !== 'diagram' && (
+            <div className="px-3 py-1 bg-warm-bg/70 border-b border-warm-border/50 text-[11.5px] tabular-nums font-semibold text-warm-muted ">
+              {block.language}
+            </div>
+          )}
+          <pre className="p-2.5 font-mono text-[10.5px] leading-relaxed text-warm-text overflow-x-auto whitespace-pre font-medium custom-scrollbar">
+            <code>{block.text}</code>
+          </pre>
+        </div>
+      );
+    }
+    if (block.type === 'section-header') {
+      return (
+        <div key={`sh-${bIdx}`} className="text-[12px] font-semibold text-warm-text tabular-nums   mt-2.5 mb-1 pt-1.5 border-t border-warm-border/40">
+          {processInline(block.text)}
+        </div>
+      );
+    }
+    if (block.type === 'h1') return <h4 key={`h1-${bIdx}`} className="text-[13px] font-bold text-warm-text mt-2 mb-1">{processInline(block.text)}</h4>;
+    if (block.type === 'bullet') {
+      return (
+        <div key={`b-${bIdx}`} className="flex items-start gap-2 my-0.5 pl-1">
+          <span className="text-brand-indigo font-bold select-none text-[12px] leading-tight">•</span>
+          <div className="flex-1 text-[12px] leading-relaxed text-warm-text/90">{processInline(block.text)}</div>
+        </div>
+      );
+    }
+    if (block.type === 'table') {
+      return (
+        <div key={`tbl-${bIdx}`} className="my-2 overflow-x-auto rounded-xl border border-warm-border bg-white shadow-2xs">
+          <table className="w-full text-left border-collapse text-[11px] font-sans">
+            <thead>
+              <tr className="bg-[#F8FAFD] border-b border-warm-border text-[11.5px] tabular-nums  text-warm-text font-semibold">
+                {block.headers.map((h, hIdx) => (
+                  <th key={hIdx} className={`py-2 px-2.5 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>{processInline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-warm-border/30">
+              {block.rows.map((row, rIdx) => (
+                <tr key={rIdx} className="hover:bg-[#EAF2FE]/25 transition-colors">
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx} className={`py-1.5 px-2.5 text-warm-text ${cIdx > 0 ? 'text-right tabular-nums font-medium' : 'text-left font-sans'}`}>
+                      {processInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    return <div key={`p-${bIdx}`} className="text-[12px] leading-relaxed text-warm-text">{processInline(block.text)}</div>;
   });
 };
 
@@ -96,7 +278,7 @@ export default function ProvenanceInspector() {
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to AI Engine
         </button>
-        <span className="text-[10px] font-mono text-warm-muted bg-peach-light border border-peach/20 px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">
+        <span className="text-[11.5px] tabular-nums text-warm-muted bg-peach-light border border-peach/20 px-2 py-0.5 rounded-full   font-semibold">
           Provenance
         </span>
       </div>
@@ -105,23 +287,23 @@ export default function ProvenanceInspector() {
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 custom-scrollbar">
         {/* Title */}
         <div className="flex flex-col">
-          <span className="text-[10px] text-warm-muted font-bold uppercase tracking-wider">Inspecting Metric</span>
+          <span className="text-[11.5px] text-warm-muted font-semibold  ">Inspecting Metric</span>
           <h2 className="text-[16px] font-bold text-warm-text">{metric} Outcome</h2>
         </div>
 
         {/* Parameter Editor Card */}
         {isEditable ? (
-          <div className="bg-white border border-warm-border/80 rounded-2xl p-3 flex flex-col gap-2 shadow-sm animate-float-up">
+          <div className="bg-white border border-warm-border/80 rounded-[12px] p-3 flex flex-col gap-2 shadow-sm animate-float-up">
             <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-bold text-warm-text uppercase">Modify Parameter</span>
-              <span className="text-[9px] text-brand-indigo font-mono bg-lavender/30 px-2 py-0.5 rounded-full font-bold">Interactive ECR</span>
+              <span className="text-[11.5px] font-semibold text-warm-text ">Modify Parameter</span>
+              <span className="text-[9px] text-brand-indigo tabular-nums bg-lavender/30 px-2 py-0.5 rounded-full font-bold">Interactive ECR</span>
             </div>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={editVal}
                 onChange={(e) => setEditVal(e.target.value)}
-                className="flex-1 px-3 py-1.5 border border-warm-border rounded-xl text-[12px] font-mono text-warm-text focus:outline-none focus:border-brand-indigo focus:ring-1 focus:ring-brand-indigo"
+                className="flex-1 px-3 py-1.5 border border-warm-border rounded-xl text-[12px] tabular-nums text-warm-text focus:outline-none focus:border-brand-indigo focus:ring-1 focus:ring-brand-indigo"
                 placeholder={`Enter new ${metric} value...`}
               />
               <button
@@ -136,11 +318,11 @@ export default function ProvenanceInspector() {
             </span>
           </div>
         ) : (
-          <div className="bg-secondary/40 border border-warm-border/60 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm animate-float-up">
-            <span className="text-[10px] font-bold text-warm-muted uppercase">Computed Outcome</span>
+          <div className="bg-secondary/40 border border-warm-border/60 rounded-[12px] p-3 flex flex-col gap-1.5 shadow-sm animate-float-up">
+            <span className="text-[11.5px] font-semibold text-warm-muted ">Computed Outcome</span>
             <div className="flex items-center justify-between">
-              <span className="text-[14px] font-bold font-mono text-warm-text">{currentMetricVal}</span>
-              <span className="text-[9.5px] font-mono text-sage bg-sage-light border border-sage-border px-2 py-0.5 rounded-full font-bold">ECR Derived</span>
+              <span className="text-[14px] font-bold tabular-nums text-warm-text">{currentMetricVal}</span>
+              <span className="text-[9.5px] tabular-nums text-sage bg-sage-light border border-sage-border px-2 py-0.5 rounded-full font-bold">ECR Derived</span>
             </div>
             <span className="text-[9px] text-warm-muted leading-relaxed">
               This outcome is a derived structural calculation of the world model and cannot be edited directly. To adjust, modify the inputs above.
@@ -149,29 +331,29 @@ export default function ProvenanceInspector() {
         )}
 
         {/* Computational Lineage Details Card */}
-        <div className="bg-white border border-warm-border/80 rounded-2xl p-3.5 flex flex-col gap-3.5 shadow-sm">
-          <div className="flex items-center gap-1.5 text-brand-indigo font-bold text-[11px] uppercase tracking-wide border-b border-warm-bg pb-2">
+        <div className="bg-white border border-warm-border/80 rounded-[12px] p-3.5 flex flex-col gap-3.5 shadow-sm">
+          <div className="flex items-center gap-1.5 text-brand-indigo font-semibold text-[11px]   border-b border-warm-bg pb-2">
             <Database className="h-3.5 w-3.5 shrink-0" />
             <span>Computational Lineage</span>
           </div>
 
           <div className="flex flex-col gap-2.5 text-[11.5px] leading-relaxed text-warm-text">
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Data Source Origin:</span>
-              <span className="font-mono text-[11px] block mt-0.5 bg-warm-bg/40 px-2 py-1 rounded border border-warm-border/30 text-warm-text truncate" title={info.source}>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Data Source Origin:</span>
+              <span className="tabular-nums text-[11px] block mt-0.5 bg-warm-bg/40 px-2 py-1 rounded border border-warm-border/30 text-warm-text truncate" title={info.source}>
                 {info.source}
               </span>
             </div>
 
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Calculation Method:</span>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Calculation Method:</span>
               <span className="block mt-0.5 font-semibold text-warm-text">
                 {info.method}
               </span>
             </div>
 
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Verification & Accuracy:</span>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Verification & Accuracy:</span>
               <span className="block mt-0.5 text-warm-muted text-[11px]">
                 {info.accuracy}
               </span>
@@ -190,7 +372,7 @@ export default function ProvenanceInspector() {
         </div>
 
         {/* AI Conversation Section */}
-        <div className="flex items-center gap-1.5 text-brand-indigo font-bold text-[11px] uppercase tracking-wide border-t border-warm-border/40 pt-4 mt-1">
+        <div className="flex items-center gap-1.5 text-brand-indigo font-semibold text-[11px]   border-t border-warm-border/40 pt-4 mt-1">
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span>Lineage Conversation</span>
         </div>
@@ -205,7 +387,7 @@ export default function ProvenanceInspector() {
               }`}
             >
               {msg.isTyping ? (
-                <div className="bg-white border border-warm-border px-3.5 py-2.5 rounded-2xl rounded-bl-sm shadow-sm flex items-center gap-1">
+                <div className="bg-white border border-warm-border px-3.5 py-2.5 rounded-[12px] rounded-bl-sm shadow-sm flex items-center gap-1">
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '0ms' }} />
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '150ms' }} />
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '300ms' }} />
@@ -214,8 +396,8 @@ export default function ProvenanceInspector() {
                 <div
                   className={`px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-sm border ${
                     isAI
-                      ? 'bg-white border-warm-border text-warm-text rounded-2xl rounded-bl-sm'
-                      : 'bg-lavender/30 border-lavender/50 text-brand-indigo rounded-2xl rounded-br-sm'
+                      ? 'bg-white border-warm-border text-warm-text rounded-[12px] rounded-bl-sm'
+                      : 'bg-lavender/30 border-lavender/50 text-brand-indigo rounded-[12px] rounded-br-sm'
                   }`}
                   style={{ whiteSpace: 'pre-wrap' }}
                 >
@@ -254,7 +436,7 @@ export default function ProvenanceInspector() {
             className="w-full px-3 py-2 text-[12.5px] text-warm-text bg-transparent placeholder-warm-muted border-none outline-none focus:ring-0 resize-none max-h-16 disabled:opacity-50"
           />
           <div className="px-3 pb-1.5 flex justify-between items-center bg-transparent">
-            <span className="text-[9px] text-warm-muted font-mono font-medium">
+            <span className="text-[9px] text-warm-muted tabular-nums font-medium">
               Press ⏎ to send
             </span>
             <button

@@ -1,5 +1,8 @@
-import axiosClient from './axiosClient';
+import axiosClient from './axiosClient.ts';
+import { pendingSwitchTo, serverIsOn, setSwitcher, trackSwitch, wantBatch } from './serverBatch.ts';
+import { streamAgentChat, type AgentStreamHandlers } from './agentStream.ts';
 import type {
+  ScenariosListResponse,
   BatchSessionResponse,
   CreateBatchResponse,
   ListBatchResponse,
@@ -22,10 +25,12 @@ import type {
   ForecastResponse,
   GetForecastResponse,
   ForecastScenariosResponse,
-  ScenarioCompareResponse,
+  OptimizationCompareResponse,
   AgentRequest,
   AgentResponse,
-} from '../types/api';
+  DatasetDesign,
+  DesignCellEdit,
+} from '../types/api.ts';
 
 export const api = {
   // ─── Health Check ─────────────────────────────────────────────────────────
@@ -71,9 +76,18 @@ export const api = {
     return res.data;
   },
 
-  switchBatch: async (batchId: string) => {
+  switchBatch: (batchId: string) => trackSwitch(batchId, async () => {
     const res = await axiosClient.post<SwitchBatchResponse>('/batching/switch', { batch_id: batchId });
     return res.data;
+  }),
+
+  /** Make sure the server is on this workspace; does nothing when it already is. */
+  ensureBatch: async (batchId: string) => {
+    wantBatch(batchId);
+    if (serverIsOn(batchId)) return;
+    const running = pendingSwitchTo(batchId);
+    if (running) { await running; if (serverIsOn(batchId)) return; }
+    await api.switchBatch(batchId);
   },
 
   deleteBatch: async (batchId: string) => {
@@ -103,7 +117,14 @@ export const api = {
   },
 
   // ─── Data Population ──────────────────────────────────────────────────────
-  uploadFile: async (file: File) => {
+  /**
+   * The upload endpoints write to the server's active batch. That pointer is shared by every
+   * session of the account, so pass the open workspace to re-point it right before uploading.
+   */
+  uploadFile: async (file: File, batchId?: string | null) => {
+    if (batchId) {
+      try { await api.switchBatch(batchId); } catch { /* upload anyway */ }
+    }
     if (file.name.toLowerCase().endsWith('.json')) {
       const text = await file.text();
       const parsedData = JSON.parse(text);
@@ -224,17 +245,56 @@ export const api = {
     return res.data;
   },
 
-  getScenarioCompare: async () => {
-    const res = await axiosClient.get<ScenarioCompareResponse>('/optimization/scenarios/compare');
+  /** Every optimisation and forecast scenario stored for the active batch (summary only, no tree). */
+  listScenarios: async () => {
+    const res = await axiosClient.get<ScenariosListResponse>('/optimization/scenarios');
+    return res.data;
+  },
+
+  /** Two optimisation scenarios side by side, by scenario number (works for any session's scenarios). */
+  compareScenarios: async (a: number, b: number) => {
+    const res = await axiosClient.get<OptimizationCompareResponse>('/optimization/scenarios/compare', { params: { a, b } });
     return res.data;
   },
 
   // ─── Data Ops AI Agent ─────────────────────────────────────────────────────
-  agentChat: async (req: AgentRequest) => {
-    // Agent endpoint is explicitly mounted under /api
-    const res = await axiosClient.post<AgentResponse>('/api/data-ops-agent/chat', req);
+  // Streams over SSE (/api/data-ops-agent/chat/stream) and resolves with the final
+  // AgentResponse. Pass handlers to render text and tool progress as they arrive.
+  agentChat: async (req: AgentRequest, handlers?: AgentStreamHandlers): Promise<AgentResponse> => {
+    return streamAgentChat(req, handlers);
+  },
+
+  // ─── Dataset Design ────────────────────────────────────────────────────────
+  /** The batch's design table, or null if the design step has not started. */
+  getDatasetDesign: async (batchId: string) => {
+    const res = await axiosClient.get<DatasetDesign | null>('/api/data-ops-agent/dataset-design', {
+      params: { batch_id: batchId },
+    });
+    return res.data;
+  },
+
+  /** Save cells edited in the table. 409 = the table changed since `version`; 400 = invalid edit. */
+  patchDatasetDesignCells: async (batchId: string, version: number, edits: DesignCellEdit[]) => {
+    const res = await axiosClient.patch<DatasetDesign>('/api/data-ops-agent/dataset-design/cells', {
+      batch_id: batchId,
+      version,
+      edits,
+    });
+    return res.data;
+  },
+
+  /** Turn optimisation on or off for one row. 409 = the table changed since `version`. */
+  patchDatasetDesignDimension: async (batchId: string, version: number, dimension: string, optimise: boolean) => {
+    const res = await axiosClient.patch<DatasetDesign>('/api/data-ops-agent/dataset-design/dimensions', {
+      batch_id: batchId,
+      version,
+      dimension,
+      optimise,
+    });
     return res.data;
   },
 };
+
+setSwitcher(id => api.ensureBatch(id));
 
 export default api;

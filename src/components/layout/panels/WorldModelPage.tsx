@@ -1,19 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { Layers, TrendingUp, GitBranch, BarChart3, ChevronLeft, ChevronRight, Activity, GitCompare } from 'lucide-react';
-import { useStore, getWorldModelsCache } from '../../../store/useStore';
-import type { WorldModel } from '../../../types/api';
-import { useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Layers, TrendingUp, GitBranch, BarChart3, GitCompare, ChevronDown, Check, ArrowRight, Sparkles, BarChartHorizontal } from 'lucide-react';
+import { Menu } from '../../v4/Menu';
+import { usePresence, useSwap } from '../../../lib/motion';
+import { ResultsKpis, Breakdown, Waterfall, TreeCanvas, RowInspector, treeRows, strategyName, type ResultRow } from '../../v4/ResultsViews';
+import { useStore } from '../../../store/useStore';
+import { useRestoreWorldModels } from '../../../lib/useRestoreWorldModels';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import WorldModelGraph from '../../chat/WorldModelGraph';
-import WorldModelCanvasTree from '../../chat/WorldModelCanvasTree';
 import WorldModelContributionChart from '../../chat/WorldModelContributionChart';
-import WorldModelCompareView from '../../chat/WorldModelCompareView';
+import EstimatesBanner from './EstimatesBanner';
+import ForecastStrip from './ForecastStrip';
+import { scenarioLabel } from '../../../lib/scenarioRules';
+import { useGo } from '../../../lib/links';
+import { AskButton } from '../../v4/AskButton';
 
 type ViewMode = 'graph' | 'tree' | 'compare';
 
+const RESULT_VIEWS = ['breakdown', 'waterfall', 'tree', 'drivers', 'reasoning'] as const;
+
 export default function WorldModelPage() {
-  const { worldModels, latestForecast, activeBatchId, addWorldModel } = useStore();
+  const navigate = useNavigate();
+  const { worldModels, activeBatchId, stored, syncing } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  // Picked scenario by id, so the pick survives new scenarios arriving
+  const [pickedId, setPickedId] = useState<string | null>(null);
 
   // Derive viewMode from URL (?view=compare) so navigation drives it
   const urlView = searchParams.get('view');
@@ -29,274 +39,174 @@ export default function WorldModelPage() {
     }
   };
 
-  // On mount: if Zustand's worldModels is empty, restore from:
-  //   1. module-level cache (survives route changes in same session)
-  //   2. sessionStorage (survives page refresh — stored without tree)
-  useEffect(() => {
-    if (worldModels.length === 0) {
-      // Try module-level cache first (has full tree)
-      const cached = getWorldModelsCache();
-      if (cached.length > 0) {
-        cached.forEach(wm => addWorldModel(wm));
-        return;
-      }
-      // Fall back to sessionStorage (compact, no tree)
-      if (activeBatchId) {
-        try {
-          const raw = sessionStorage.getItem(`wm_batch_${activeBatchId}`);
-          if (raw) {
-            const stored: WorldModel[] = JSON.parse(raw);
-            stored.forEach(wm => addWorldModel(wm));
-          }
-        } catch { /* ignore parse errors */ }
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBatchId]);
+  useRestoreWorldModels();
 
   // Only show scenarios and forecast belonging to the active batch
-  const batchModels = activeBatchId
-    ? worldModels.filter(wm => wm.batch_id === activeBatchId)
-    : worldModels;
 
-  const batchForecast = (activeBatchId && latestForecast?.batch_id === activeBatchId)
-    ? latestForecast : null;
 
   // Sort newest-first for display
-  const reversed   = [...batchModels].sort((a, b) => b.scenario_number - a.scenario_number);
+  const reversed = useMemo(
+    () => worldModels.filter(wm => !activeBatchId || wm.batch_id === activeBatchId).sort((a, b) => b.scenario_number - a.scenario_number),
+    [worldModels, activeBatchId],
+  );
+  // Share of estimated values behind the newest scenario built from a dataset design
+  const estimatedShare = reversed[0]?.data_basis?.estimated_share ?? 0;
+
   const totalCount = reversed.length;
 
-  if (totalCount === 0) {
-    return (
-      <div className="flex flex-col gap-5 max-w-5xl mx-auto w-full">
-        {batchForecast && (
-          <div className="bg-white rounded-2xl border border-warm-border shadow-sm overflow-hidden">
-            <div className="px-4 py-3 border-b border-warm-border/60 bg-gradient-to-r from-white to-warm-bg/30 flex items-center gap-2">
-              <Activity className="h-4 w-4 text-brand-indigo" />
-              <span className="text-[13px] font-bold text-warm-text">Forecast Result</span>
-              <span className="ml-auto text-[10px] font-mono bg-lavender/30 text-brand-indigo px-2 py-0.5 rounded-full">
-                Holt-Winters · α={batchForecast.holt_winters_parameters?.alpha} β={batchForecast.holt_winters_parameters?.beta}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-warm-border/50">
-              <div className="px-4 py-3 flex flex-col gap-0.5">
-                <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Data Range</span>
-                <span className="text-[12px] font-mono font-bold text-warm-text">{batchForecast.data_range?.start_time} → {batchForecast.data_range?.end_time}</span>
-              </div>
-              <div className="px-4 py-3 flex flex-col gap-0.5">
-                <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Target Period</span>
-                <span className="text-[12px] font-mono font-bold text-brand-indigo">{batchForecast.target_time}</span>
-              </div>
-              <div className="px-4 py-3 flex flex-col gap-0.5">
-                <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Last Known Value</span>
-                <span className="text-[12px] font-mono font-bold text-warm-text">{batchForecast.last_known_value?.toLocaleString()}</span>
-              </div>
-              <div className="px-4 py-3 flex flex-col gap-0.5">
-                <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Forecasted Value</span>
-                <span className="text-[12px] font-mono font-bold text-brand-indigo">{batchForecast.forecasted_value?.toLocaleString()}</span>
-              </div>
-            </div>
-            <div className="px-4 py-2.5 bg-sage-light/30 border-t border-sage-border/30 flex items-center gap-3">
-              <span className="text-[11px] font-semibold text-warm-muted">Predicted Growth Rate:</span>
-              <span className="text-[13px] font-bold text-sage">{batchForecast.predicted_growth_rate_percentage}</span>
-              <span className="text-[10px] text-warm-muted ml-auto">Holt-Winters exponential smoothing — detects trend + seasonality</span>
-            </div>
-          </div>
-        )}
-        <div className="flex flex-col items-center justify-center min-h-[40vh] gap-4 text-center">
-          <div className="h-14 w-14 rounded-2xl bg-brand-indigo/10 flex items-center justify-center">
-            <Layers className="h-7 w-7 text-brand-indigo/40" />
-          </div>
-          <div>
-            <h2 className="text-[18px] font-bold text-warm-text mb-1">No World Models Yet</h2>
-            <p className="text-[13px] text-warm-muted max-w-sm leading-relaxed">
-              Run an optimisation in the IPS Engine. The AI will build a semantic
-              tree showing exactly which data points drove the EGR growth.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-indigo/5 border border-brand-indigo/15 text-[12px] text-brand-indigo font-medium">
-            <TrendingUp className="h-4 w-4" />
-            Go to IPS Engine → Run Optimisation
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // ?scenario=<id> (from a Scenarios card) selects that scenario
+  const wantScenario = searchParams.get('scenario');
+  const pickIdx = (id: string | null) => (id ? reversed.findIndex(w => w.scenario_id === id || String(w.scenario_number) === id) : -1);
+  const selectedIdx = Math.max(0, pickIdx(pickedId) >= 0 ? pickIdx(pickedId) : pickIdx(wantScenario));
+  const setSelectedIdx = (i: number) => setPickedId(reversed[i]?.scenario_id ?? null);
 
   const current = reversed[selectedIdx] ?? reversed[0];
-  const tree    = current.world_model_tree ?? null;
+  const tree    = current?.world_model_tree ?? null;
+  const rows = useMemo(() => (tree ? treeRows(tree) : []), [tree]);
+  const [view, setView] = useState<'breakdown' | 'waterfall' | 'tree' | 'drivers' | 'reasoning'>('breakdown');
+  // The open row belongs to one scenario; switching scenario closes it
+  const [opened, setOpened] = useState<{ sid?: string; row: ResultRow } | null>(null);
+  const openRow = opened && opened.sid === current?.scenario_id ? opened.row : null;
+  const setOpenRow = (row: ResultRow | null) => setOpened(row ? { sid: current?.scenario_id, row } : null);
+  const inspector = usePresence(openRow, 200);
+  // A new results view or a different scenario visibly arrives
+  const viewRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useSwap(viewRef, view, RESULT_VIEWS);
+  useSwap(pageRef, current?.scenario_id);
+
+  // Older links asked for ?view=compare here; comparing now lives in Scenarios
+  useEffect(() => {
+    if (urlView === 'compare') navigate(`/dashboard/learning${activeBatchId ? `?batch=${activeBatchId}` : ''}`, { replace: true });
+  }, [urlView, activeBatchId, navigate]);
+  void setViewMode; void viewMode;
+
+  // ?row=<name> (from the table, Structure or the optimiser) opens that row
+  const wantRow = searchParams.get('row');
+  useEffect(() => {
+    if (!wantRow || rows.length === 0) return;
+    const row = rows.find(r => r.label === wantRow);
+    const sid = current?.scenario_id;
+    if (row) requestAnimationFrame(() => setOpened({ sid, row }));
+    setSearchParams(p => { const n = new URLSearchParams(p); n.delete('row'); return n; }, { replace: true });
+  }, [wantRow, rows, current?.scenario_id, setSearchParams]);
+
+  const go = useGo();
+  const storedHere = stored?.batchId === activeBatchId ? stored.optimization : [];
+  const storedCount = new Set([...storedHere.map(x => x.scenario_number), ...reversed.map(w => w.scenario_number)]).size;
+  // Still reading the server: say so instead of "nothing here"
+  const waiting = totalCount === 0 && syncing;
 
   return (
-    <div className="flex flex-col gap-5 max-w-5xl mx-auto w-full">
-
-      {/* ── Page header ─────────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-brand-indigo/10 flex items-center justify-center shrink-0">
-            <Layers className="h-5 w-5 text-brand-indigo" />
+    <div className="flex h-full min-h-0" data-testid="results-view">
+      <div ref={pageRef} className="v-end flex-1 min-w-0 overflow-y-auto custom-scrollbar px-5 pt-4 pb-10 flex flex-col gap-4" style={{ containerType: 'inline-size' }}>
+        {/* header */}
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="v-h">Results</h2>
+            <div className="v-sec-s mt-0.5">
+              {current
+                ? <>{scenarioLabel(current)} · {strategyName(current.growth_strategy)} strategy</>
+                : 'Where the change comes from, row by row'}
+            </div>
           </div>
-          <div>
-            <h1 className="text-[20px] font-bold text-warm-text leading-tight">World Model</h1>
-            <p className="text-[12px] text-warm-muted">
-              {totalCount} scenario{totalCount !== 1 ? 's' : ''} · Which data drove the EGR growth
-            </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            {totalCount > 1 && (
+              <Menu
+                align="right"
+                width={280}
+                trigger={({ toggle }) => (
+                  <button className="v-btn sec sm" onClick={toggle} data-testid="scenario-picker">
+                    S{current?.scenario_number} · {current?.egr_target_percentage}<ChevronDown />
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <div>
+                    <div className="v-mh">Show scenario</div>
+                    {reversed.map((wm, i) => (
+                      <button key={wm.scenario_id} className={`v-mi ${i === selectedIdx ? 'on' : ''}`} onClick={() => { setSelectedIdx(i); close(); }}>
+                        <span className="min-w-0">
+                          <span className="block font-medium truncate">{scenarioLabel(wm)}</span>
+                          <span className="ms">{strategyName(wm.growth_strategy)} · target {wm.egr_target_percentage} · {wm.status === 'converged' ? 'reached' : 'not reached'}</span>
+                        </span>
+                        {i === selectedIdx && <Check className="ck" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Menu>
+            )}
+            {storedCount > 1 && (
+              <button className="v-btn sec sm" onClick={() => go('scenarios')} data-testid="results-scenarios"><GitCompare />{storedCount} scenarios</button>
+            )}
+            <button className="v-btn primary sm" onClick={() => go('table')} title="Ask for another scenario in the conversation">
+              <TrendingUp />New scenario
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* View toggle */}
-          <div className="flex items-center gap-0.5 bg-warm-bg p-0.5 rounded-lg border border-warm-border/40">
-            <button
-              onClick={() => setViewMode('graph')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                viewMode === 'graph' ? 'bg-white text-brand-indigo shadow-sm' : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Graph
-            </button>
-            <button
-              onClick={() => setViewMode('tree')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                viewMode === 'tree' ? 'bg-white text-brand-indigo shadow-sm' : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              Tree
-            </button>
-            {totalCount > 1 && (
-              <button
-                onClick={() => setViewMode('compare')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                  viewMode === 'compare' ? 'bg-brand-indigo text-white shadow-sm' : 'text-warm-muted hover:text-warm-text'
-                }`}
-              >
-                <GitCompare className="h-3.5 w-3.5" />
-                Compare
-              </button>
+        {estimatedShare > 0 && <EstimatesBanner share={estimatedShare} />}
+
+        <ForecastStrip />
+
+        {waiting ? (
+          <div className="v-stg flex-1 flex items-center justify-center py-20" style={{ animationDelay: '150ms' }} role="status" aria-label="Loading results"><span className="v-spin" style={{ width: 24, height: 24, borderWidth: 3 }} /></div>
+        ) : totalCount === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center py-20 gap-2" data-testid="results-empty">
+            <div className="w-12 h-12 rounded-xl bg-tint text-btn grid place-items-center mb-1"><Layers className="h-6 w-6" /></div>
+            {storedCount > 0 ? (
+              <>
+                <div className="text-[17px] font-semibold text-ink">These results need a refresh</div>
+                <p className="text-[13.5px] text-ink-muted max-w-sm">The table changed after the last scenario was solved, so its row by row figures no longer apply. Run the goal again to see them.</p>
+                <div className="flex gap-2 mt-2">
+                  <AskButton className="v-btn primary" icon={<TrendingUp />} message={`Run scenario ${Math.max(...storedHere.map(x => x.scenario_number))} again on the current table`}>Run it again</AskButton>
+                  <button className="v-btn sec" onClick={() => go('scenarios')}>See the scenarios</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[17px] font-semibold text-ink">No results yet</div>
+                <p className="text-[13.5px] text-ink-muted max-w-sm">Set a goal for your table in the conversation. Results show where each part of the change comes from.</p>
+                <button className="v-btn primary mt-2" onClick={() => go('table')}>Go to the table<ArrowRight /></button>
+              </>
             )}
           </div>
-
-          {/* Scenario pagination */}
-          {totalCount > 1 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setSelectedIdx(i => Math.max(0, i - 1))}
-                disabled={selectedIdx === 0}
-                className="h-7 w-7 rounded-lg border border-warm-border bg-white flex items-center justify-center text-warm-muted hover:text-warm-text disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-[12px] font-mono text-warm-muted">{selectedIdx + 1} / {totalCount}</span>
-              <button
-                onClick={() => setSelectedIdx(i => Math.min(totalCount - 1, i + 1))}
-                disabled={selectedIdx === totalCount - 1}
-                className="h-7 w-7 rounded-lg border border-warm-border bg-white flex items-center justify-center text-warm-muted hover:text-warm-text disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+        ) : !tree ? (
+          <div className="flex flex-col gap-3">
+            <div className="v-card px-4 py-3 text-[13px] text-ink-muted">This scenario has no row-level breakdown. Showing how the optimiser reached it instead.</div>
+            <div className="v-card p-4"><WorldModelGraph worldModel={current} /></div>
+          </div>
+        ) : (
+          <>
+            <ResultsKpis wm={current} />
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="v-seg" role="group" aria-label="Results view">
+                {([
+                  ['breakdown', 'Breakdown', BarChart3],
+                  ['waterfall', 'Waterfall', BarChartHorizontal],
+                  ['tree', 'Tree', GitBranch],
+                  ['drivers', 'Drivers', TrendingUp],
+                  ['reasoning', 'How it was solved', Sparkles],
+                ] as const).map(([id, label, Icon]) => (
+                  <button key={id} aria-pressed={view === id} onClick={() => setView(id)} data-testid={`rv-${id}`}><Icon />{label}</button>
+                ))}
+              </div>
+              <span className="text-[12px] text-faint">{rows.length} rows · click any row for details</span>
             </div>
-          )}
-        </div>
+
+            <div ref={viewRef} className="flex flex-col gap-4">
+            {view === 'breakdown' && <Breakdown rows={rows} onOpen={setOpenRow} selectedId={openRow?.id} />}
+            {view === 'waterfall' && <Waterfall tree={tree} rows={rows} onOpen={setOpenRow} />}
+            {view === 'tree' && <TreeCanvas tree={tree} layoutKey={`tree:${current.scenario_id}`} rows={rows} onOpen={setOpenRow} selectedId={openRow?.id} />}
+            {view === 'drivers' && <WorldModelContributionChart tree={tree} />}
+            {view === 'reasoning' && <div className="v-card p-4"><WorldModelGraph worldModel={current} /></div>}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* ── Scenario tab pills ───────────────────────────────────── */}
-      {totalCount > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {reversed.map((wm, i) => (
-            <button
-              key={wm.scenario_id}
-              onClick={() => setSelectedIdx(i)}
-              className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer border ${
-                i === selectedIdx
-                  ? 'bg-brand-indigo text-white border-brand-indigo shadow-sm'
-                  : 'bg-white text-warm-muted border-warm-border hover:border-brand-indigo/40 hover:text-warm-text'
-              }`}
-            >
-              S{wm.scenario_number} · {wm.egr_target_percentage}
-              {wm.status === 'converged' ? ' ✓' : ' ⚠'}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* ── Forecast Result Card ─────────────────────────────────── */}
-      {batchForecast && (
-        <div className="bg-white rounded-2xl border border-warm-border shadow-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-warm-border/60 bg-gradient-to-r from-white to-warm-bg/30 flex items-center gap-2">
-            <Activity className="h-4 w-4 text-brand-indigo" />
-            <span className="text-[13px] font-bold text-warm-text">Forecast Result</span>
-            <span className="ml-auto text-[10px] font-mono bg-lavender/30 text-brand-indigo px-2 py-0.5 rounded-full">
-              Holt-Winters · α={batchForecast.holt_winters_parameters?.alpha} β={batchForecast.holt_winters_parameters?.beta}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-warm-border/50">
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Data Range</span>
-              <span className="text-[12px] font-mono font-bold text-warm-text">
-                {batchForecast.data_range?.start_time} → {batchForecast.data_range?.end_time}
-              </span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Target Period</span>
-              <span className="text-[12px] font-mono font-bold text-brand-indigo">{batchForecast.target_time}</span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Last Known Value</span>
-              <span className="text-[12px] font-mono font-bold text-warm-text">{batchForecast.last_known_value?.toLocaleString()}</span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Forecasted Value</span>
-              <span className="text-[12px] font-mono font-bold text-brand-indigo">{batchForecast.forecasted_value?.toLocaleString()}</span>
-            </div>
-          </div>
-          <div className="px-4 py-2.5 bg-sage-light/30 border-t border-sage-border/30 flex items-center gap-3">
-            <span className="text-[11px] font-semibold text-warm-muted">Predicted Growth Rate:</span>
-            <span className="text-[13px] font-bold text-sage">{batchForecast.predicted_growth_rate_percentage}</span>
-            <span className="text-[10px] text-warm-muted ml-auto">Holt-Winters exponential smoothing — detects trend + seasonality</span>
-          </div>
-        </div>
-      )}
-
-      {/* ── Compare view ─────────────────────────────────────────── */}
-      {viewMode === 'compare' && (
-        <WorldModelCompareView worldModels={reversed} />
-      )}
-
-      {/* ── Graph view ───────────────────────────────────────────── */}
-      {viewMode !== 'compare' && viewMode === 'graph' && tree && (
-        <WorldModelContributionChart tree={tree} />
-      )}
-      {viewMode !== 'compare' && viewMode === 'graph' && !tree && (
-        <div className="flex flex-col gap-4">
-          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[12px] text-amber-700 leading-relaxed">
-            <strong>Contribution graph not available</strong> for this scenario — the backend did not return
-            a <code className="mx-1 px-1 bg-amber-100 rounded text-[11px] font-mono">world_model_tree</code>.
-            Showing dimension overview instead.
-          </div>
-          <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden p-4">
-            <WorldModelGraph worldModel={current} />
-          </div>
-        </div>
-      )}
-
-      {/* ── Tree view ─────────────────────────────────────────────── */}
-      {viewMode !== 'compare' && viewMode === 'tree' && tree && (
-        <WorldModelCanvasTree tree={tree} />
-      )}
-      {viewMode !== 'compare' && viewMode === 'tree' && !tree && (
-        <div className="flex flex-col gap-4">
-          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[12px] text-amber-700 leading-relaxed">
-            <strong>Tree view not available</strong> for this scenario — the backend did not return a
-            <code className="mx-1 px-1 bg-amber-100 rounded text-[11px] font-mono">world_model_tree</code>.
-            Showing dimension overview instead.
-          </div>
-          <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden p-4">
-            <WorldModelGraph worldModel={current} />
-          </div>
-        </div>
-      )}
-
+      {inspector.shown && <RowInspector row={inspector.shown} closing={inspector.closing} onClose={() => setOpenRow(null)} />}
     </div>
   );
 }

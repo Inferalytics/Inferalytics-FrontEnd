@@ -213,6 +213,8 @@ export interface ForecastData {
   holt_winters_parameters: { alpha: number; beta: number; gamma: number };
   components: { level: number; trend: number; seasonal: number[] };
   periods_ahead: number;
+  /** Worked out from other numbers than the table holds now, so it must not be reused as a target */
+  outdated?: boolean;
 }
 
 export type ForecastResponse    = ApiResponse<ForecastData>;
@@ -354,12 +356,15 @@ export interface ForecastScenariosMetadata {
   total_scenarios: number;
   periods_forecasted: string[];
   batch_id: string;
+  /** current backend: where the history starts and ends */
+  data_range?: { start_time: string; end_time: string; period_type?: string };
 }
 
 export interface ForecastScenariosResponse {
   has_results: boolean;
   scenarios: ForecastScenarioResult[];
-  historical_values: HistoricalValues | null;
+  /** older backend: an object; current backend: every uploaded cell, row by row (rows × periods) */
+  historical_values: HistoricalValues | number[] | null;
   metadata: ForecastScenariosMetadata;
   latest_forecast: {
     scenario_number: number;
@@ -546,6 +551,16 @@ export interface TreeRelationships {
   fixed_points_held_constant: number[];
 }
 
+export interface DataPointProvenance {
+  source_type: "web" | "not_found" | "user_edit" | string;
+  source_url?: string;
+  source_name?: string;
+  collected_at?: string;
+  confidence?: number;
+  edited_by?: string;
+  previous_value?: number;
+}
+
 export interface DataPoint {
   type: "data_point";
   vector_index: number;
@@ -558,6 +573,7 @@ export interface DataPoint {
   change_pct: string;
   egr_contribution_pct: string;
   status: "increased" | "decreased" | "unchanged" | "fixed";
+  provenance?: DataPointProvenance;
 }
 
 export interface TreeCategory {
@@ -625,6 +641,92 @@ export interface WorldModel {
   changes_from_previous: ChangesFromPrevious | null;
   comparison: ScenarioComparison | null;
   world_model_tree: WorldModelTreeType | null;
+  /** Rebuilt from the server's stored run rather than returned by this session's assistant */
+  from_server?: boolean;
+  /** Present when the scenario was built from a dataset design */
+  data_basis?: { source: 'dataset_design'; estimated_share: number } | null;
+}
+
+// ─── Workspace Table (Conversational Table) ──────────────────────────────────
+
+export interface WorkspaceTableColumn {
+  id: string;        // stable key, e.g. "item", "data_source", "config", "scenario_1", "forecast_1"
+  name: string;      // human label, e.g. "Item", "Data Source", "Configuration", "Scenario 1 — 15% Growth"
+  type: "text" | "number" | "boolean" | "datetime" | "mixed";
+}
+
+export interface WorkspaceTableRow {
+  id: string;              // stable row identifier
+  item: string;            // row label shown in first column
+  _type?: "separator" | string; // present only on separator rows
+  [colId: string]: any;    // cell values keyed by column id
+}
+
+export interface WorkspaceTable {
+  columns: WorkspaceTableColumn[];   // ordered — "item" is always index 0
+  rows: WorkspaceTableRow[];         // each row is { id, item, [colId]: value, ... }
+  version: number;                   // increments on every update
+  updated_at: string | null;         // ISO-8601
+}
+
+// ─── Dataset Design (table built with the agent before any data is fetched) ──
+
+export type DesignGranularity = 'yearly' | 'quarterly';
+/** Where a cell's value came from; 'derived' cells are calculated by the backend from a formula. */
+export type DesignCellStatus = 'estimated' | 'interpolated' | 'user' | 'web' | 'file' | 'derived';
+
+export interface DesignPeriod {
+  key: string;        // stable key: "FY2024" (yearly) or "Q1_2024" (quarterly)
+  label: string;      // column header: "2024" or "Q1 2024"
+  projected: boolean; // the period has not finished yet
+}
+
+export interface DesignFormula {
+  op: 'product' | 'sum' | 'difference' | 'ratio' | 'yoy';
+  of: string[];       // input dimension ids
+  scale: number;
+}
+
+export interface DesignDimension {
+  id: string;
+  name: string;
+  unit: string;
+  group: string;
+  kind: 'input' | 'derived';
+  formula: DesignFormula | null;
+  optimise: boolean;
+}
+
+export interface DesignCell {
+  value: number;
+  status: DesignCellStatus;
+  source_url?: string | null;
+  source_name?: string | null;
+  confidence?: number | null;
+}
+
+export interface DatasetDesign {
+  version: number;
+  status: 'draft' | 'approved';
+  granularity: DesignGranularity;
+  periods: DesignPeriod[];
+  dimensions: DesignDimension[];
+  /** dimension id → period key → cell; a missing entry is an empty cell */
+  cells: Record<string, Record<string, DesignCell>>;
+  /** dimension ids added or changed by the most recent edit */
+  last_changed: string[];
+  updated_at: string | null;
+}
+
+/** Sent by the "Approve structure" button, or to reopen an approved table. */
+export interface DatasetAction {
+  type: 'approve' | 'reopen';
+}
+
+export interface DesignCellEdit {
+  dimension: string;   // dimension id
+  period: string;      // period key
+  value: number | null;
 }
 
 // ─── AI Agent ─────────────────────────────────────────────────────────────────
@@ -634,11 +736,27 @@ export interface ConversationTurn {
   content: string;
 }
 
+/** A spreadsheet row the user can lock before optimization (label = the row's Item value). */
+export interface LockableItem {
+  label: string;
+  cells: number;
+  total: number;
+}
+
+/** Settings submitted from the Configure step; the backend applies them before optimizing. */
+export interface OptimizationSettings {
+  egr_value: number;            // 1.15 = +15%
+  growth_strategy: GrowthStrategy;
+  locked_labels: string[];
+}
+
 export interface AgentRequest {
   message: string;
   batch_id: string;
   clear_history?: boolean;
   conversation_history?: ConversationTurn[];
+  optimization_settings?: OptimizationSettings;
+  dataset_action?: DatasetAction;
 }
 
 export interface AgentResponse {
@@ -648,4 +766,71 @@ export interface AgentResponse {
   error: string | null;
   world_model: WorldModel | null;
   forecast: ForecastPipelineResult | null;
+  workspace_table?: WorkspaceTable | null;
+  /** Pipeline step signal from backend — drives interactive web→upload→world-model flow */
+  pipeline_step?: 'designing_dataset' | 'streaming_web_data' | 'awaiting_file_decision' | 'awaiting_file_upload' | 'awaiting_optimization_settings' | 'world_model_ready' | null;
+  /** Explicit UI command from backend — e.g. show the data-source modal or stream benchmarks */
+  ui_command?: {
+    action: 'render_upload_modal' | 'stream_web_data' | 'configure_optimization' | string;
+    target?: string;
+    stream_url?: string;
+    domain?: string;
+    // configure_optimization
+    lockable_items?: LockableItem[];
+    locked_labels?: string[];
+    egr_value?: number | null;
+    growth_strategy?: GrowthStrategy;
+  } | null;
+  /** The batch's dataset design; null until the design step has started */
+  dataset_design?: DatasetDesign | null;
+}
+
+// ── GET /optimization/scenarios ──
+export interface StoredOptimizationScenario {
+  scenario_number: number;
+  scenario_label: string | null;
+  scenario_type: string;
+  target_egr: number | null;
+  target_egr_percentage: string | null;
+  final_egr: number | null;
+  final_egr_percentage: string | null;
+  gap_from_target: number | null;
+  converged: boolean | null;
+  iterations: number | null;
+  fixed_indices_count: number | null;
+  parameters: Record<string, unknown>;
+  created_at: string;
+}
+export interface StoredForecastScenario {
+  scenario_number: number;
+  scenario_label: string | null;
+  scenario_type: string;
+  target_period: string | null;
+  forecasted_value: number | null;
+  predicted_growth_rate: number | null;
+  predicted_growth_rate_percentage: string | null;
+  comparison_period: string | null;
+  comparison_value: number | null;
+  periods_ahead: number | null;
+  parameters: Record<string, unknown>;
+  created_at: string;
+}
+/** /optimization/scenarios/compare — two stored optimisation scenarios. */
+export interface OptimizationCompareResponse {
+  batch_id: string;
+  scenario_a: StoredOptimizationScenario;
+  scenario_b: StoredOptimizationScenario;
+  delta_egr: number | null;
+  delta_egr_pp: string | null;
+  winner: number;
+  winner_label: string | null;
+}
+export interface ScenariosListResponse {
+  batch_id: string;
+  optimization_scenarios: StoredOptimizationScenario[];
+  forecast_scenarios: StoredForecastScenario[];
+  total_optimization: number;
+  total_forecast: number;
+  best_optimization_scenario: number | null;
+  best_optimization_label: string | null;
 }

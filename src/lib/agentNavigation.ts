@@ -12,11 +12,16 @@ const FORECAST_COMPARE_TOOLS = new Set([
 ]);
 
 // Tools that indicate an optimisation run → world-model
+// NOTE: collect_web_data is intentionally EXCLUDED — web data collection is an
+// intermediate step in the interactive flow, not a signal that the world model
+// is ready. Including it caused the tab to switch prematurely when the backend
+// returned pipeline_step: null and the fallback logic fired.
 const WORLD_MODEL_TOOLS = new Set([
   'run_optimization', 'run_scenario',
   'run_full_pipeline', 'run_pipeline', 'full_pipeline', 'optimize',
   'run_newton_raphson', 'newton_raphson',
   'run_complete_scenario', // Flow C — always includes optimization
+  'update_world_model_entry',
 ]);
 
 // Tools that indicate ONLY an explicit scenario comparison (no new run)
@@ -119,6 +124,9 @@ const TRIGGER_RE = new RegExp(`(?:${SCENARIO_RE.source}|${PIPELINE_RE.source})`,
 export function isFullScenarioRequest(msg: string): boolean {
   const lower = msg.toLowerCase().trim();
 
+  // "Run all three forecast scenarios" asks for forecasts, not for a goal to be solved
+  if (/\bforecast/.test(lower) && !/\b(?:growth|optim|goal|target|pipel?|world model|full|complete)/.test(lower)) return false;
+
   // Exact phrase match (fastest path)
   if (FULL_SCENARIO_PHRASES.some(phrase => lower.includes(phrase))) return true;
 
@@ -144,7 +152,9 @@ export function isFullScenarioRequest(msg: string): boolean {
  */
 export function hasExplicitPipelineParams(msg: string): boolean {
   // Explicit period: Q1_2025, Q2 2024, Q1-2025, "Q3 25", etc.
-  if (/\bq[1-4][_\s\-]?\d{2,4}\b/i.test(msg)) return true;
+  if (/\bq[1-4][_\s-]?\d{2,4}\b/i.test(msg)) return true;
+  // ... or a year: "2025", "FY2025"
+  if (/\b(?:fy\s*)?20\d{2}\b/i.test(msg)) return true;
   // Explicit growth/EGR percentage: "25%", "15 %", "growth rate 20", "egr 12"
   if (/\d+\s*%|\bgrowth\s*rate\s+\d+|\begr\s+\d+|\brate\s+\d+/i.test(msg)) return true;
   return false;

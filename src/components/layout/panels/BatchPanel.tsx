@@ -1,172 +1,127 @@
-import React, { useState, useEffect } from 'react';
-import { Table2, Sparkles, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, Download, FileText, Upload } from 'lucide-react';
 import { useStore } from '../../../store/useStore';
+import { useUi } from '../../../store/useUi';
 import api from '../../../api';
 import type { PopulatedDataRecord } from '../../../types/api';
+import { columnsOf } from '../../../lib/columns';
+import { pickFile, useGo } from '../../../lib/links';
+import { parsePeriod, periodLabel } from '../../../lib/periods';
+import { toast } from '../../v4/Toast';
 
-// ── Component ────────────────────────────────────────────────────────────────
+const SOURCE: Record<string, string> = { file: 'Your file', web: 'Web data', user: 'Your value', estimated: 'Estimate', interpolated: 'Interpolated', derived: 'Calculated' };
+const DESIGN = 'dataset_design.json';
+
+/** Records: the rows the server holds for this workspace, one file at a time. */
 export default function BatchPanel() {
-  const navigate = useNavigate();
-  const { activeBatchId } = useStore();
+  const go = useGo();
+  const busy = useUi(s => s.busy);
+  const { activeBatchId, records: latest } = useStore();
+  const [got, setGot] = useState<{ batch: string; list: PopulatedDataRecord[]; failed?: boolean } | null>(null);
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const [tries, setTries] = useState(0);
+  const [hidden, setHidden] = useState<string[]>([]);
 
-  const [records, setRecords] = useState<PopulatedDataRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedCols, setSelectedCols] = useState<string[]>([]);
-
+  // Read again when the workspace changes or a sync brings newer data
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
+    if (!activeBatchId) return;
+    let off = false;
     api.retrieveData()
-      .then(res => { if (!cancelled) setRecords(res.data?.records ?? []); })
-      .catch(() => { if (!cancelled) setRecords([]); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [activeBatchId]);
+      .then(r => { if (!off) setGot({ batch: activeBatchId, list: !r.data?.batch_id || r.data.batch_id === activeBatchId ? r.data?.records ?? [] : [] }); })
+      .catch(err => { if (!off) setGot({ batch: activeBatchId, list: [], failed: err?.response?.status !== 404 }); });
+    return () => { off = true; };
+  }, [activeBatchId, latest, tries]);
 
-  const latest = records[records.length - 1];
-  const content = (latest?.data_content ?? []) as Record<string, unknown>[];
-  const allColumns = content.length > 0 ? Object.keys(content[0]) : [];
-  const displayColumns = selectedCols.length > 0 ? selectedCols : allColumns;
-  const rows = content.map(row => displayColumns.map(c => String(row[c] ?? '')));
+  const here = got?.batch === activeBatchId ? got : null;
+  const list = useMemo(() => here?.list ?? [], [here]);
+  const record = list.find(r => r.id === pickedId) ?? list[list.length - 1];
+  const rows = useMemo(() => (Array.isArray(record?.data_content) ? record.data_content : []), [record]);
+  const columns = useMemo(() => columnsOf(rows[0]).filter(k => !k.startsWith('_')), [rows]);
+  const withSource = rows.some(r => typeof r._source_type === 'string');
+  const shown = columns.filter(c => !hidden.includes(c));
+  const nameOf = (r: PopulatedDataRecord) => (r.file_name === DESIGN ? 'Approved table' : r.file_name);
+  const cell = (v: unknown) => (v == null ? '' : typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 4 }) : parsePeriod(String(v)) ? periodLabel(String(v)) : String(v));
+  const sourceOf = (r: Record<string, unknown>) => [SOURCE[String(r._source_type)] ?? r._source_type, r._source_name].filter(Boolean).join(' · ');
 
-  const toggleColumn = (col: string) => {
-    setSelectedCols(prev => prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]);
-  };
-
-  const exportCSV = () => {
-    if (displayColumns.length === 0) return;
-    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const csv = [displayColumns, ...rows].map(row => row.map(escape).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `inferalytics_${(latest?.file_name || 'export').replace(/\.[^.]+$/, '')}.csv`;
+  const exportCsv = () => {
+    const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [[...shown, ...(withSource ? ['Source'] : [])], ...rows.map(r => [...shown.map(c => r[c]), ...(withSource ? [sourceOf(r)] : [])])].map(l => l.map(quote).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inferalytics_${nameOf(record).replace(/\.[^.]+$/, '').replace(/\s+/g, '_').toLowerCase()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    toast('Exported the records to CSV');
   };
 
   return (
-    <div className="flex flex-col gap-5 animate-float-up w-full pt-4">
-
-      {/* ── Header bar ─────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="h-6 w-6 rounded-lg bg-lavender/40 border border-lavender/50 flex items-center justify-center">
-            <Table2 className="h-3.5 w-3.5 text-brand-indigo" />
-          </div>
-          <span className="text-[13px] font-bold text-warm-text">Batch Dimension Explorer</span>
+    <div className="w-full flex flex-col gap-4 pb-6" data-testid="records-view">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="v-h">Uploaded records</h2>
+          <div className="v-sec-s mt-0.5">{record ? `${rows.length.toLocaleString('en-US')} rows · ${columns.length} columns, as the engine reads them` : 'The rows received from your files'}</div>
         </div>
-        <button
-          onClick={() => navigate('/dashboard/ips-engine')}
-          className="px-4 py-1.5 bg-brand-indigo hover:opacity-90 text-white rounded-xl text-[12px] font-bold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
-        >
-          Continue to IPS Engine <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex gap-2 flex-wrap">
+          <button className="v-btn ghost sm" onClick={() => go('structure')}>Structure<ArrowRight /></button>
+          <button className="v-btn ghost sm" onClick={pickFile} disabled={busy}><Upload />Add a file</button>
+          {rows.length > 0 && <button className="v-btn sec sm" onClick={exportCsv} data-testid="records-export"><Download />Export</button>}
+        </div>
       </div>
 
-      {/* ── Real column filter chips ──────────────────────────────── */}
-      {allColumns.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {allColumns.map(col => (
-            <button
-              key={col}
-              onClick={() => toggleColumn(col)}
-              className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium border transition-all cursor-pointer ${
-                selectedCols.includes(col)
-                  ? 'bg-brand-indigo text-white border-brand-indigo'
-                  : 'bg-white text-warm-text border-warm-border hover:border-brand-indigo/50'
-              }`}
-            >
-              {col}
-            </button>
-          ))}
+      {!here ? (
+        <div className="v-stg flex items-center justify-center py-20" style={{ animationDelay: '150ms' }} role="status" aria-label="Loading records"><span className="v-spin" style={{ width: 24, height: 24, borderWidth: 3 }} /></div>
+      ) : !record ? (
+        <div className="flex flex-col items-center justify-center text-center py-20 gap-2" data-testid="records-empty">
+          <div className="w-12 h-12 rounded-xl bg-tint text-btn grid place-items-center mb-1"><FileText className="h-6 w-6" /></div>
+          <div className="text-[17px] font-semibold text-ink">{here.failed ? 'Could not load the records' : 'No records yet'}</div>
+          <p className="text-[13.5px] text-ink-muted max-w-sm">{here.failed ? 'The server did not answer. Try again in a moment.' : 'Add a CSV, Excel or JSON file, or approve the table you built in the conversation.'}</p>
+          {here.failed
+            ? <button className="v-btn primary mt-2" onClick={() => setTries(n => n + 1)}>Try again</button>
+            : <button className="v-btn primary mt-2" onClick={pickFile}><Upload />Add a file</button>}
         </div>
-      )}
-
-      {/* ── Main split ─────────────────────────────────────────────── */}
-      <div className="flex flex-col md:flex-row gap-5 w-full">
-        {/* Full width data preview ──────────────────────────────── */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-          <span className="text-[9.5px] font-bold text-warm-muted uppercase tracking-widest pl-0.5">
-            Data Preview
-          </span>
-
-          <div className="flex-1 bg-white border border-warm-border rounded-2xl shadow-card overflow-hidden flex flex-col min-h-[320px]">
-            {/* Table header */}
-            <div className="px-4 py-2.5 border-b border-warm-border bg-gradient-to-r from-white to-warm-bg/25 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-brand-indigo" />
-                <span className="text-[11.5px] font-bold text-warm-text">
-                  {latest?.file_name || 'No batch data'}
-                </span>
-              </div>
-              <span className="text-[9.5px] font-mono text-warm-muted">
-                {rows.length} rows · {displayColumns.length} columns
-              </span>
+      ) : (
+        <>
+          {list.length > 1 && (
+            <div className="v-seg self-start flex-wrap" role="group" aria-label="File">
+              {list.map((r, i) => (
+                <button key={r.id} aria-pressed={r.id === record.id} onClick={() => { setPickedId(r.id); setHidden([]); }}>
+                  {nameOf(r)}{list.filter(o => o.file_name === r.file_name).length > 1 ? ` (${list.slice(0, i + 1).filter(o => o.file_name === r.file_name).length})` : ''}
+                </button>
+              ))}
             </div>
-
-            {loading ? (
-              <div className="flex-1 flex items-center justify-center p-10 text-[12px] text-warm-muted">
-                Loading batch data…
-              </div>
-            ) : content.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center gap-2 p-10 text-center">
-                <span className="text-[12.5px] font-semibold text-warm-text">No data uploaded yet</span>
-                <span className="text-[11px] text-warm-muted max-w-xs">
-                  Upload a CSV, XLSX, or JSON file from the AI panel to see a real preview here.
-                </span>
-              </div>
-            ) : (
-              <>
-                {/* Scrollable table */}
-                <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-240px)] custom-scrollbar">
-                  <table className="w-full text-left border-collapse text-[11.5px]">
-                    <thead className="sticky top-0 z-10">
-                      <tr className="bg-warm-bg/80 backdrop-blur-sm border-b border-warm-border">
-                        <th className="p-2.5 pl-4 w-8 text-warm-muted font-sans font-bold text-[10px]">#</th>
-                        {displayColumns.map((col, ci) => (
-                          <th key={ci} className="p-2.5 pr-4 font-sans font-bold text-warm-muted text-[10px] uppercase tracking-wide whitespace-nowrap">
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row, ri) => (
-                        <tr
-                          key={ri}
-                          className="border-b border-warm-border/30 hover:bg-warm-bg/20 transition-colors group"
-                        >
-                          <td className="p-2.5 pl-4 font-mono text-[10px] text-warm-muted/50 group-hover:text-warm-muted">{ri + 1}</td>
-                          {row.map((cell, ci) => (
-                            <td key={ci} className={`p-2.5 pr-4 font-mono text-[11.5px] whitespace-nowrap ${
-                              ci === 0 ? 'font-semibold text-warm-text' : 'text-warm-muted'
-                            }`}>
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Footer */}
-                <div className="px-4 py-2 bg-warm-bg/30 border-t border-warm-border/50 flex items-center justify-between text-[10px] font-sans">
-                  <span className="text-warm-muted">
-                    Showing {rows.length} of {rows.length} rows
-                  </span>
-                  <span onClick={exportCSV} className="text-brand-indigo font-semibold hover:underline cursor-pointer">
-                    Export CSV →
-                  </span>
-                </div>
-              </>
-            )}
+          )}
+          {columns.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Columns">
+              <span className="text-[12px] text-faint mr-1">Columns</span>
+              {columns.map(c => {
+                const on = !hidden.includes(c);
+                return <button key={c} aria-pressed={on} className={`v-chip ${on ? '!border-btn !text-btn !bg-tint' : ''}`} disabled={on && shown.length === 1} onClick={() => setHidden(h => (on ? [...h, c] : h.filter(x => x !== c)))}>{on && <Check />}{c}</button>;
+              })}
+            </div>
+          )}
+          <div key={record.id} className="v-fade-in v-card overflow-auto custom-scrollbar max-h-[calc(100vh-290px)]">
+            <table className="w-full text-[13px] tabular-nums">
+              <thead className="sticky top-0 bg-[#F8FAFD] z-[1]">
+                <tr className="text-[12px] text-faint">
+                  <th className="text-right font-semibold px-3 py-2 w-12">#</th>
+                  {shown.map(c => <th key={c} className={`font-semibold px-3 py-2 whitespace-nowrap ${typeof rows[0]?.[c] === 'number' ? 'text-right' : 'text-left'}`}>{c}</th>)}
+                  {withSource && <th className="text-left font-semibold px-3 py-2">Source</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} className="border-t border-line2">
+                    <td className="px-3 py-1.5 text-right text-faint">{i + 1}</td>
+                    {shown.map(c => <td key={c} className={`px-3 py-1.5 whitespace-nowrap text-ink ${typeof r[c] === 'number' ? 'text-right' : ''}`}>{cell(r[c])}</td>)}
+                    {withSource && <td className="px-3 py-1.5 text-ink-muted whitespace-nowrap">{sourceOf(r)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

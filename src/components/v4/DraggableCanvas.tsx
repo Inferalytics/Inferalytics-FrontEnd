@@ -24,7 +24,8 @@ interface Props<N extends CanvasNode> {
   nodes: N[];
   edges: CanvasEdge[];
   renderNode: (n: N, state: { selected: boolean }) => React.ReactNode;
-  onOpen?: (n: N) => void;
+  /** Opens a box's details. They show beside the canvas, so full screen ends unless this returns 'stay'. */
+  onOpen?: (n: N) => void | 'stay';
   selectedId?: string | null;
   height?: number | string;
   label?: string;
@@ -98,7 +99,7 @@ export default function DraggableCanvas<N extends CanvasNode>({
     const x1 = Math.max(...ps.map(n => n.x + n.w)), y1 = Math.max(...ps.map(n => n.y + n.h));
     // leave room for the toolbar (top) and the hint (bottom)
     const top = 52, bottom = 40;
-    const k = Math.max(0.3, Math.min(1.25, (w - 48) / Math.max(1, x1 - x0), (h - top - bottom) / Math.max(1, y1 - y0)));
+    const k = Math.max(0.2, Math.min(1.25, (w - 48) / Math.max(1, x1 - x0), (h - top - bottom) / Math.max(1, y1 - y0)));
     setView({ k, tx: (w - (x1 - x0) * k) / 2 - x0 * k, ty: top + (h - top - bottom - (y1 - y0) * k) / 2 - y0 * k });
   }, []);
 
@@ -124,9 +125,16 @@ export default function DraggableCanvas<N extends CanvasNode>({
     if (!full) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
     window.addEventListener('keydown', onKey);
-    document.body.classList.add('cvfull');
-    return () => { window.removeEventListener('keydown', onKey); document.body.classList.remove('cvfull'); };
+    return () => window.removeEventListener('keydown', onKey);
   }, [full]);
+
+  // Full screen goes into the browser's top layer: above the top bar and the chat box, whatever contains the canvas
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (full && el?.isConnected && !el.matches(':popover-open')) el.showPopover();
+  }, [full]);
+
+  const openNode = (n: N) => { if (onOpen && onOpen(n) !== 'stay') setFull(false); };
 
   const toSvg = (cx: number, cy: number) => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -136,7 +144,7 @@ export default function DraggableCanvas<N extends CanvasNode>({
   const zoomAt = (qx: number, qy: number, f: number) => {
     touched.current = true;
     setView(v => {
-      const k2 = Math.max(0.3, Math.min(2.5, v.k * f));
+      const k2 = Math.max(0.2, Math.min(2.5, v.k * f));
       return { k: k2, tx: qx - (qx - v.tx) * (k2 / v.k), ty: qy - (qy - v.ty) * (k2 / v.k) };
     });
   };
@@ -207,7 +215,7 @@ export default function DraggableCanvas<N extends CanvasNode>({
     const s = e.shiftKey ? 40 : 10;
     const d = ({ ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] } as Record<string, number[]>)[e.key];
     if (d) { e.preventDefault(); e.stopPropagation(); save(n.id, n.x + d[0] / view.k, n.y + d[1] / view.k); return; }
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen?.(n); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNode(n); }
   };
 
   const resetLayout = () => {
@@ -220,6 +228,7 @@ export default function DraggableCanvas<N extends CanvasNode>({
   return (
     <div
       ref={wrapRef}
+      popover={full ? 'manual' : undefined}
       className={`v-cv ${full ? 'full' : ''}`}
       style={full ? undefined : { height }}
       data-testid="canvas"
@@ -257,7 +266,7 @@ export default function DraggableCanvas<N extends CanvasNode>({
                 tabIndex={0}
                 role="button"
                 aria-label={`${n.label}. Arrow keys move it, Enter opens details`}
-                onClick={() => onOpen?.(n)}
+                onClick={() => openNode(n)}
                 onKeyDown={e => onKeyDown(e, n)}
               >
                 {renderNode(n, { selected: n.id === selectedId })}
@@ -267,15 +276,17 @@ export default function DraggableCanvas<N extends CanvasNode>({
         </g>
       </svg>
 
+      <div className="tools-area">
       <div className="tools" onPointerDown={e => e.stopPropagation()}>
         <button onClick={() => { const [sw, sh] = size(); zoomAt(sw / 2, sh / 2, 1 / 1.2); }} aria-label="Zoom out" title="Zoom out">−</button>
         <button onClick={() => { const [sw, sh] = size(); zoomAt(sw / 2, sh / 2, 1 / view.k); }} title="Actual size" data-testid="canvas-zoom">{Math.round(view.k * 100)}%</button>
         <button onClick={() => { const [sw, sh] = size(); zoomAt(sw / 2, sh / 2, 1.2); }} aria-label="Zoom in" title="Zoom in">+</button>
-        <button onClick={() => { touched.current = false; fit(); }} title="Fit everything in view"><Scan />Fit</button>
-        <button onClick={resetLayout} title="Put every box back where it started" data-testid="canvas-reset"><RotateCcw />Reset</button>
+        <button onClick={() => { touched.current = false; fit(); }} title="Fit everything in view"><Scan /><span>Fit</span></button>
+        <button onClick={resetLayout} title="Put every box back where it started" data-testid="canvas-reset"><RotateCcw /><span>Reset</span></button>
         <button onClick={() => setFull(f => !f)} title={full ? 'Exit full screen (Esc)' : 'Full screen'} data-testid="canvas-full">
-          {full ? <Minimize2 /> : <Maximize2 />}{full ? 'Exit' : 'Full screen'}
+          {full ? <Minimize2 /> : <Maximize2 />}<span>{full ? 'Exit' : 'Full screen'}</span>
         </button>
+      </div>
       </div>
       <div className="hint">Drag boxes to arrange · drag empty space to pan · Ctrl/⌘ + scroll to zoom</div>
     </div>

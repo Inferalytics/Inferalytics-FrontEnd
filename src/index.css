@@ -12,6 +12,8 @@
   --sh2: 0 6px 24px rgba(11,18,48,.08), 0 2px 6px rgba(11,18,48,.05);
   --sh3: 0 18px 48px rgba(11,18,48,.14), 0 4px 12px rgba(11,18,48,.06);
   --e-out: cubic-bezier(.2,.8,.2,1);
+  --e-emph: cubic-bezier(.3,0,0,1);
+  --e-in: cubic-bezier(.4,0,1,1);
 
   --background: #F4F7FC;
   --foreground: #0D1640;

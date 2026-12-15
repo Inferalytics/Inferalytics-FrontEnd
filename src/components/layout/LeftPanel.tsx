@@ -1,6 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { useAuth } from '@clerk/clerk-react';
 import { useStore, buildVisualTableFromContent, setForecastPageCache } from '../../store/useStore';
 import { Send, Paperclip, ArrowRight, Loader2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -19,15 +18,33 @@ import type { WorkspaceTableRow } from '../../types/api';
 import type { ConversationTurn } from '../../types/api';
 import DataSourceModal from './panels/DataSourceModal';
 import { toolProgressLabel } from '../../lib/agentStream';
+import { addTurnText, beginTurn, clearTurnText, endTurn, setActivity, turnDelivered, useTurn } from '../../lib/turn';
+import { turnFailure } from '../../lib/turnFailure';
+import { answerIsStep, keepAnswer, takeAnswer } from '../../lib/answers';
+import { MessageStatus, TurnLine, TurnStatus } from './TurnStatus';
 import { BUILD_WORLD_MODEL_EVENT } from './panels/ConfigureBar';
 import { DATASET_ACTION_EVENT } from './panels/DatasetDesignTable';
 import { useWorkspaceProgress } from './useWorkspaceProgress';
 import { useUi } from '../../store/useUi';
-import { RESET_CONVERSATION_EVENT, PREFILL_COMPOSER_EVENT } from './TopBar';
+import { RESET_CONVERSATION_EVENT } from './TopBar';
+import { columnsOf } from '../../lib/columns';
+import { failureText, type FileRow } from '../../lib/fileRows';
+import { uploadTable } from '../../lib/uploadTable';
+import { typedConflicts } from '../../lib/fileConflicts';
+import { cleanAgentReply, streamingText } from '../../lib/agentReply';
+import { CHOOSE_DATA_EVENT, PICK_FILE_EVENT, useGo } from '../../lib/links';
+import { usePresence, useReopened } from '../../lib/motion';
+import { toast } from '../v4/Toast';
+import FloatingReply from './FloatingReply';
+import { setFloatBase } from '../../lib/floating';
+import { authFetch } from '../../api/axiosClient';
+import { closeWebLookup, resumeWebLookup, runWebLookup, WEB_DECIDED_EVENT } from '../../lib/webLookup';
+import { rejected, type WebValue } from '../../lib/webReview';
 import { takePendingStart } from '../../lib/pendingStart';
 import { PanelLeftClose, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
-import type { DatasetAction, OptimizationSettings } from '../../types/api';
-import type { PipelinePhase } from '../../types';
+import type { AgentResponse, DatasetAction, OptimizationSettings } from '../../types/api';
+import { confidenceLevel } from '../../lib/runInfo';
+import type { Message, PipelinePhase } from '../../types';
 
 // Which pipeline step a running tool belongs to (drives the step strip)
 const TOOL_PHASE: Record<string, PipelinePhase> = {
@@ -390,33 +407,29 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
   });
 };
 
-const cleanAgentReply = (rawText: string): string => {
-  if (!rawText) return '';
-  if (
-    /^(THINK|CLARIFY|PLAN|EXECUTE|\s*zation request)/i.test(rawText.trim()) ||
-    rawText.includes('zation request') ||
-    rawText.includes('How far forward would you like to forecast?') ||
-    rawText.includes('Current data spans')
-  ) {
-    return '';
-  }
-  return rawText
-    .replace(/━━━\s*PHASE\s*\d.*?━━━/gis, '')
-    .replace(/PHASE\s*\d\s*[—–-]\s*(THINK|CLARIFY|PLAN|EXECUTE).*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/──\s*DATA\s*(SCIENTIST|ENGINEER)\s*LENS\s*──.*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/DATA\s*(SCIENTIST|ENGINEER)\s*LENS:.*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/\*Executed:\*.*$/gm, '')
-    .replace(/Vectorising \d+\s*\/\s*\d+ fields/gi, '')
-    .replace(/Running pipeline step \d+/gi, '')
-    .trim();
+/** Button presses the advisor receives as commands, in the words the user saw. */
+const COMMAND_TEXT: Record<string, string> = {
+  proceed_with_estimates: 'Continue with the values in the table',
+  proceed_without_data: 'Use web data',
+  web_data_ready: 'Web data is ready',
+  upload_success: 'File uploaded',
 };
 
-export default function LeftPanel() {
-  const { getToken } = useAuth();
+/** What the user sees of their own message: without the file details that are added for the advisor. */
+const userMessageText = (content: string) => {
+  const attached = content.match(/\n\nI attached (.+?); it is already uploaded/);
+  if (attached) return `${content.slice(0, attached.index)}\n\nAttached: **${attached[1]}**`;
+  return COMMAND_TEXT[content.trim()] ?? content;
+};
+
+export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
 
   const {
     conversation,
     addMessage,
+    addMessageTo,
+    removeMessage,
+    setMessageStatus,
     selectedProvenanceMetric,
     runOptimisation,
     runScenarioB,
@@ -452,73 +465,61 @@ export default function LeftPanel() {
   const navigate = useNavigate();
   const { scenarioCount } = useWorkspaceProgress();
   const [inputVal, setInputVal] = useState('');
-  const [isOptimizing, setIsOptimizing] = useState(false);
+  // The answer being worked on lives outside this panel, so it survives leaving the page
+  const turn = useTurn(s => s.turn);
+  const isOptimizing = !!turn;
+  const turnHere = turn?.batchId === activeBatchId;
+  const shownTurn = turnHere ? turn : null;
   const [isStreaming, setIsStreaming] = useState(false);
-  // Live agent output while a chat turn streams; replaced by the final reply when it completes
-  const [streamingReply, setStreamingReply] = useState('');
-  const [agentActivity, setAgentActivity] = useState<string | null>(null);
   const [showDataSourceModal, setShowDataSourceModal] = useState(false);
+  const [dataReopened, setDataReopened] = useState(false);
+  const estimatedCells = datasetDesign
+    ? Object.values(datasetDesign.cells).flatMap(r => Object.values(r)).filter(c => c.status === 'estimated' || c.status === 'interpolated').length
+    : 0;
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const scrolledBatch = useRef<string | null>(null);
+  const go = useGo();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileRef = useRef<HTMLInputElement>(null);
   const historyRef = useRef<ConversationTurn[]>([]);
 
-  // Parse CSV string helper
-  const parseCsvString = (csvText: string): Record<string, any>[] => {
-    const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length < 2) return [];
+  // Work goes on when the user opens another workspace or the start page. What it brings may only
+  // change the screen while its own workspace is the one being looked at.
+  const isHere = (batchId: string) => useStore.getState().activeBatchId === batchId;
+  const isOnScreen = (batchId: string) => isHere(batchId) && window.location.pathname.startsWith('/dashboard');
+  const tellElsewhere = (batchId: string, text: string) => {
+    const name = useStore.getState().batches.find(b => b.id === batchId)?.name;
+    toast(name ? `${text} in “${name}”` : text, { tone: 'info', action: { label: 'Open', fn: () => navigate(`/dashboard/conversation?batch=${batchId}`) } });
+  };
 
-    const parseLine = (line: string): string[] => {
-      const res: string[] = [];
-      let current = '';
-      let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (char === '"') {
-          inQuotes = !inQuotes;
-        } else if (char === ',' && !inQuotes) {
-          res.push(current.trim());
-          current = '';
-        } else {
-          current += char;
-        }
-      }
-      res.push(current.trim());
-      return res.map(s => s.replace(/^"|"$/g, '').trim());
-    };
-
-    const headers = parseLine(lines[0]);
-    const rows: Record<string, any>[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const vals = parseLine(lines[i]);
-      if (vals.length === 0 || (vals.length === 1 && !vals[0])) continue;
-      const rowObj: Record<string, any> = {};
-      headers.forEach((h, idx) => {
-        const v = vals[idx] ?? '';
-        const num = parseFloat(v.replace(/[$,]/g, ''));
-        rowObj[h] = (!isNaN(num) && !isNaN(Number(v.replace(/[$,]/g, '')))) ? num : v;
-      });
-      rows.push(rowObj);
+  /** The message has its answer, or will not get one: `note` says why. */
+  const settleMessage = (batchId: string, note?: string, interrupted = false) => {
+    const id = useTurn.getState().turn?.messageId;
+    if (id) setMessageStatus(batchId, id, note ? (interrupted ? 'interrupted' : 'failed') : undefined, note);
+    return !!id;
+  };
+  const failTurn = (batchId: string, note: string, interrupted: boolean, text: string, request: Message['request']) => {
+    // a step the app took by itself has no message of the user to mark
+    if (!settleMessage(batchId, note, interrupted)) {
+      addMessageTo(batchId, { role: 'ai', id: crypto.randomUUID(), content: note, status: interrupted ? 'interrupted' : 'failed', statusNote: note, request: { ...request, silent: true }, retryText: text });
     }
+    if (!isOnScreen(batchId)) tellElsewhere(batchId, 'A message was not answered');
+  };
 
-    return rows;
+  const ensureWorkspace = async (): Promise<string> => {
+    const id = useStore.getState().activeBatchId;
+    if (/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(id ?? '')) return id;
+    const name = `Workspace ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    if (createBatchApi) return createBatchApi(name);
+    const created = (await api.createBatch(name)).data.batch_id;
+    await api.switchBatch(created);
+    return created;
   };
 
   const streamWebBenchmarks = async (streamUrl: string) => {
     const SKEL = 'skel_';
 
     // If backend returns a relative URL, prepend the API base
-    const base = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000';
-    const fullUrl = streamUrl.startsWith('http') ? streamUrl : `${base}${streamUrl}`;
-    console.log('[SSE] connecting to', fullUrl);
-
-    // Get auth token — same priority as axiosClient (stored key first, then Clerk JWT)
-    const storedKey = localStorage.getItem('ips_api_key');
-    const token = storedKey || await getToken().catch(() => null);
-    const headers: Record<string, string> = { Accept: 'text/event-stream' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     // Ensure the spreadsheet is visible immediately with skeleton rows so user sees activity
     setTableWorkspaceViewMode('grid');
     const PLACEHOLDER_COUNT = 8;
@@ -533,7 +534,7 @@ export default function LeftPanel() {
         { id: 'Unit',        name: 'Unit',       type: 'text'   },
         { id: 'Domain',      name: 'Domain',     type: 'text'   },
         { id: 'source_name', name: 'Source',     type: 'text'   },
-        { id: 'confidence',  name: 'Confidence', type: 'number' },
+        { id: 'confidence',  name: 'Confidence', type: 'text'   },
       ],
       rows: placeholderRows,
       version: 1,
@@ -553,7 +554,7 @@ export default function LeftPanel() {
     };
 
     try {
-      const res = await fetch(fullUrl, { headers });
+      const res = await authFetch(streamUrl, { headers: { Accept: 'text/event-stream' } });
       if (!res.ok || !res.body) throw new Error(`Stream ${res.status}`);
 
       const reader = res.body.getReader();
@@ -611,7 +612,7 @@ export default function LeftPanel() {
             const row: import('../../types/api').WorkspaceTableRow = {
               id: rowId, item: metricName,
               Value: evt.Value, Unit: evt.Unit, Domain: evt.Domain,
-              source_name: evt.source_name, confidence: evt.confidence,
+              source_name: evt.source_name, confidence: confidenceLevel(typeof evt.confidence === 'number' ? evt.confidence : null) ?? '',
             };
             applyRows(rows => {
               const without = rows.filter(r => r.id !== row.id);
@@ -643,7 +644,73 @@ export default function LeftPanel() {
     }
   };
 
+  // Approved table: look its rows up directly. Left to the advisor, the lookup was sometimes skipped,
+  // and the values it finds have to be checked before they are used.
+  const lookUpOnWeb = async (domain?: string) => {
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    if (!design) return;
+    const group = design.dimensions.find(d => d.kind === 'input' && d.group && d.group !== 'General')?.group ?? '';
+    setShowDataSourceModal(false);
+    setIsAwaitingDataSelection(false);
+    setPipelinePhase('data');
+    setTableWorkspaceViewMode('grid');
+    beginTurn(batchId);
+    turnDelivered();
+    setActivity('Looking on the web…');
+    const outcome = await runWebLookup(batchId, design, domain || group, setActivity);
+    endTurn();
+    if (isHere(batchId)) await useStore.getState().loadDatasetDesign();
+    if (!isOnScreen(batchId)) tellElsewhere(batchId, outcome === 'review' ? 'Web values are ready to check' : 'The web lookup has finished');
+    if (outcome === 'review') {
+      addMessageTo(batchId, { role: 'ai', content: 'I found some values on the web. Check them above the table and choose which ones to use.' });
+      return;
+    }
+    addMessageTo(batchId, { role: 'ai', content: outcome === 'none'
+      ? 'I found no new values on the web for these rows, so your table has not changed. You can add a file or go on with the values you have.'
+      : 'The web lookup did not work this time, so your table has not changed. You can try again, add a file, or go on with the values you have.' });
+    if (!isOnScreen(batchId)) return;
+    setDataReopened(true);
+    setShowDataSourceModal(true);
+  };
+
+  const applyWebValues = async (values: WebValue[]) => {
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    if (!design || isOptimizing) return;
+    const edits = rejected(values);
+    if (edits.length) {
+      beginTurn(batchId);
+      turnDelivered();
+      setActivity('Saving your choice…');
+      try {
+        // putting a value back reopens the table, so approve it again as it was
+        setDatasetDesign(await api.patchDatasetDesignCells(batchId, design.version, edits));
+        const res = await api.agentChat({ message: 'Approve structure', batch_id: batchId, conversation_history: [], dataset_action: { type: 'approve' } });
+        if (!isHere(batchId)) return;
+        if (res.dataset_design) setDatasetDesign(res.dataset_design);
+      } catch {
+        await useStore.getState().loadDatasetDesign();
+        toast('Could not save your choice. Please try again.', { tone: 'err' });
+        return;
+      } finally {
+        endTurn();
+      }
+    }
+    closeWebLookup();
+    await sendMessage('web_data_ready', true);
+  };
+  useEffect(() => {
+    const onDecided = (e: Event) => void applyWebValues((e as CustomEvent<WebValue[]>).detail);
+    window.addEventListener(WEB_DECIDED_EVENT, onDecided);
+    return () => window.removeEventListener(WEB_DECIDED_EVENT, onDecided);
+  });
+  useEffect(() => { if (activeBatchId) void resumeWebLookup(activeBatchId); }, [activeBatchId]);
+
   const handleModalNo = () => {
+    if (useStore.getState().datasetDesign?.status === 'approved') {
+      addMessage({ role: 'user', content: 'Use web data' });
+      void lookUpOnWeb();
+      return;
+    }
     setShowDataSourceModal(false);
     setIsAwaitingDataSelection(false);
     void sendMessage('proceed_without_data');
@@ -671,61 +738,68 @@ export default function LeftPanel() {
 
   // Upload a file for the agent's pipeline: the server matches it into the approved design
   const uploadIntoPipeline = async (file: File) => {
-    const intoDesign = useStore.getState().datasetDesign?.status === 'approved';
-    addMessage({ role: 'user', content: `Uploading: ${file.name}` });
-    addMessage({ role: 'ai', content: intoDesign
-      ? `Reading ${file.name} and matching it to the rows and periods of your table…`
-      : `Processing ${file.name} and combining with web benchmark data...` });
-    setIsOptimizing(true);
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    const intoDesign = design?.status === 'approved';
+    const id = crypto.randomUUID();
+    beginTurn(batchId, id);
+    setActivity(`Uploading ${file.name}…`);
+    addMessage({ role: 'user', id, status: 'pending', content: `Uploading: ${file.name}` });
 
+    let parsedRows: FileRow[];
     try {
-      const text = await file.text();
-      const parsedRows = parseCsvString(text);
-      try { await api.uploadFile(file, useStore.getState().activeBatchId); } catch {}
-
-      const currentTable = useStore.getState().workspaceTable;
-      if (parsedRows.length > 0 && currentTable?.columns?.length) {
-        setWorkspaceTable(mergeWebTableWithFileData(currentTable, parsedRows, file.name));
-      }
-      await sendMessage('upload_success', true);
-    } catch {
-      await sendMessage('upload_success', true);
+      parsedRows = (await uploadTable(file, batchId)).rows;
+    } catch (err) {
+      // nothing arrived, so the advisor must not go on as if it had
+      failTurn(batchId, `I could not read ${file.name}. ${failureText(err)}`, false, '', undefined);
+      endTurn();
+      return;
     }
+    turnDelivered();
+    setActivity(intoDesign ? 'Matching it to your table…' : 'Adding it to your table…');
+    const edits = intoDesign && design ? typedConflicts(design, parsedRows) : [];
+    useUi.getState().setFileConflict(edits.length ? { batchId, fileName: file.name, edits } : null);
+
+    const currentTable = useStore.getState().workspaceTable;
+    if (isHere(batchId) && parsedRows.length > 0 && currentTable?.columns?.length) {
+      setWorkspaceTable(mergeWebTableWithFileData(currentTable, parsedRows, file.name));
+    }
+    await sendMessage('upload_success', true, { batchId });
   };
 
   const sendMessage = async (
     userText: string,
     silent = false,
-    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction } = {},
+    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction; batchId?: string } = {},
   ) => {
     if (!userText.trim()) return;
+    // one answer at a time; only the app's own next step may follow in the same turn
+    if (useTurn.getState().turn && !silent) {
+      toast('Still working on the last message.', { tone: 'info' });
+      return;
+    }
     const settings = opts.optimizationSettings;
     const datasetAction = opts.datasetAction;
 
     // ── Full scenario: step through Forecast → IPS Engine → World Model ─────
     if (!settings && !datasetAction && isFullScenarioRequest(userText)) {
-      addMessage({ role: 'user', content: userText });
-      setIsOptimizing(true);
-
+      const id = crypto.randomUUID();
+      beginTurn(activeBatchId, id);
       let targetBatchId = activeBatchId;
-      const isUuid = targetBatchId && /^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(targetBatchId);
-      if (!isUuid) {
-        if (createBatchApi) {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          targetBatchId = await createBatchApi(defaultName);
-        } else {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          const createRes = await api.createBatch(defaultName);
-          targetBatchId = createRes.data.batch_id;
-          await api.switchBatch(targetBatchId);
-        }
+      try {
+        targetBatchId = await ensureWorkspace();
+      } catch (err) {
+        endTurn();
+        setInputVal(userText);
+        toast(turnFailure(err, false, navigator.onLine), { tone: 'err' });
+        return;
       }
+      beginTurn(targetBatchId, id);
+      addMessageTo(targetBatchId, { role: 'user', id, status: 'pending', content: userText });
 
       const batchQ = targetBatchId ? `?batch=${targetBatchId}` : '';
-      const batchSep = batchQ ? '&' : '?';
       const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
       const batchModelsBefore = worldModels.filter(wm => wm.batch_id === targetBatchId);
-      const batchForecast = (latestForecast?.batch_id === targetBatchId) ? latestForecast : null;
+      const batchForecast = (latestForecast?.batch_id === targetBatchId && !latestForecast.outdated) ? latestForecast : null;
       const lastWM = batchModelsBefore[batchModelsBefore.length - 1];
 
       const agentPrompt = hasExplicitPipelineParams(userText)
@@ -738,18 +812,34 @@ export default function LeftPanel() {
             egrTarget,
           });
 
+      const visit = (path: string) => { if (isOnScreen(targetBatchId)) navigate(path); };
       try {
         setPipelineStage('forecast');
-        navigate(`/dashboard/forecast${batchQ}`);
+        visit(`/dashboard/forecast${batchQ}`);
 
-        const apiCall = api.agentChat({ message: agentPrompt, batch_id: targetBatchId, conversation_history: historyRef.current });
+        const apiCall = api.agentChat({ message: agentPrompt, batch_id: targetBatchId, conversation_history: historyRef.current }, {
+          onOpen: turnDelivered,
+          onToolStart: name => setActivity(toolProgressLabel(name)),
+          onToolEnd: () => setActivity(null),
+        });
         const [res] = await Promise.all([apiCall, wait(3000)]);
 
+        if (res.error && res.error !== 'TIMEOUT') {
+          setPipelineStage(null);
+          failTurn(targetBatchId, res.reply, false, userText, undefined);
+          return;
+        }
         const wm = res.world_model ?? null;
         if (wm) addWorldModel(wm);
         const replyText = res.reply || '';
         historyRef.current = [...historyRef.current, { role: 'user', content: userText }, { role: 'assistant', content: replyText }];
-        addMessage({ role: 'ai', content: replyText });
+        settleMessage(targetBatchId);
+        addMessageTo(targetBatchId, { role: 'ai', content: replyText });
+        if (!isOnScreen(targetBatchId)) {
+          setPipelineStage(null);
+          tellElsewhere(targetBatchId, 'Your answer is ready');
+          return;
+        }
 
         if (syncBackendState) await syncBackendState();
 
@@ -764,51 +854,49 @@ export default function LeftPanel() {
         setPipelineStage(null);
         await wait(2500);
 
-        navigate(`/dashboard/ips-engine${batchQ}`);
+        visit(`/dashboard/ips-engine${batchQ}`);
         await wait(2500);
 
-        navigate(`/dashboard/world-model${batchQ}`);
+        visit(`/dashboard/world-model${batchQ}`);
 
         const totalAfter = batchModelsBefore.length + (wm ? 1 : 0);
         if (totalAfter > 1) {
           await wait(2500);
-          navigate(`/dashboard/world-model${batchQ}${batchSep}view=compare`);
+          visit(`/dashboard/learning${batchQ}`);
         }
       } catch (err: any) {
         setPipelineStage(null);
-        const detail = err?.response?.data?.detail || err?.message || 'Full scenario failed';
-        addMessage({ role: 'ai', content: `Error: ${detail}` });
+        const delivered = !!useTurn.getState().turn?.delivered;
+        failTurn(targetBatchId, turnFailure(err, delivered, navigator.onLine), delivered, userText, undefined);
       } finally {
-        setIsOptimizing(false);
+        endTurn();
       }
       return;
     }
     // ────────────────────────────────────────────────────────────────────────
 
-    if (!silent) addMessage({ role: 'user', content: userText });
+    const id = silent ? null : crypto.randomUUID();
+    const startedIn = opts.batchId ?? activeBatchId;
+    beginTurn(startedIn, id);
+    let targetBatchId = startedIn;
+    try {
+      if (!opts.batchId) targetBatchId = await ensureWorkspace();
+    } catch (err) {
+      endTurn();
+      if (!silent) setInputVal(userText);
+      toast(turnFailure(err, false, navigator.onLine), { tone: 'err' });
+      return;
+    }
+    if (targetBatchId !== startedIn) beginTurn(targetBatchId, id);
+    const request = settings || datasetAction ? { optimizationSettings: settings, datasetAction } : undefined;
+    if (id) addMessageTo(targetBatchId, { role: 'user', id, status: 'pending', content: userText, request });
 
     try {
-      setIsOptimizing(true);
-
-      let targetBatchId = activeBatchId;
-      const isUuid = targetBatchId && /^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(targetBatchId);
-
-      if (!isUuid) {
-        if (createBatchApi) {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          targetBatchId = await createBatchApi(defaultName);
-        } else {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          const createRes = await api.createBatch(defaultName);
-          targetBatchId = createRes.data.batch_id;
-          await api.switchBatch(targetBatchId);
-        }
-      }
-
       // The dataset design table is the Conversation tab's spreadsheet; bring the user
       // there (once) whenever the table is being shaped or needs approving again.
       let onSpreadsheet = !tab || tab === 'conversation';
       const showSpreadsheet = () => {
+        if (!isOnScreen(targetBatchId)) return;
         setTableWorkspaceViewMode('grid');
         if (!onSpreadsheet) {
           onSpreadsheet = true;
@@ -825,30 +913,67 @@ export default function LeftPanel() {
           dataset_action: datasetAction,
         },
         {
-          onTextDelta: (text) => setStreamingReply(prev => prev + text),
+          onOpen: turnDelivered,
+          onTextDelta: addTurnText,
           // Text written before a tool call is preamble; show the tool's progress instead
           onToolStart: (name) => {
-            setStreamingReply('');
-            setAgentActivity(toolProgressLabel(name));
+            clearTurnText();
+            setActivity(toolProgressLabel(name));
             const phase = TOOL_PHASE[name];
-            if (phase) setPipelinePhase(phase);
+            if (phase && isHere(targetBatchId)) setPipelinePhase(phase);
           },
-          onToolEnd: () => setAgentActivity(null),
+          onToolEnd: () => setActivity(null),
           onWorkspaceTable: (table) => {
-            if (table.columns && table.columns.length > 0) setWorkspaceTable(table);
+            if (isHere(targetBatchId) && table.columns && table.columns.length > 0) setWorkspaceTable(table);
           },
           // The design table fills in live while the agent shapes it
           onDatasetDesign: (design) => {
+            if (!isHere(targetBatchId)) return;
             setDatasetDesign(design);
             showSpreadsheet();
           },
         },
       );
-      setStreamingReply('');
-      setAgentActivity(null);
+      clearTurnText();
+      setActivity(null);
 
+      // the service said why it could not answer; nothing of this turn was kept
+      if (res.error && res.error !== 'TIMEOUT' && res.error !== 'INVALID_SETTINGS') {
+        failTurn(targetBatchId, cleanAgentReply(res.reply) || 'The server had a problem and did not answer.', false, userText, request);
+        if (settings && isHere(targetBatchId)) { updateConfigureStep({ submitting: false }); setPipelinePhase('configure'); }
+        return;
+      }
+      settleMessage(targetBatchId);
+      if (!isOnScreen(targetBatchId)) {
+        if (!answerIsStep(res)) addMessageTo(targetBatchId, { role: 'ai', content: cleanAgentReply(res.reply) || 'Done. Have a look at the table.' });
+        keepAnswer(targetBatchId, { res, text: userText, settings });
+        tellElsewhere(targetBatchId, 'Your answer is ready');
+        return;
+      }
+      await applyAnswer(targetBatchId, res, userText, settings, false);
+    } catch (err) {
+      console.warn('Agent call error in LeftPanel:', err);
+      const delivered = !!useTurn.getState().turn?.delivered;
+      failTurn(targetBatchId, turnFailure(err, delivered, navigator.onLine), delivered, userText, request);
+      if (isHere(targetBatchId)) {
+        if (settings) { updateConfigureStep({ submitting: false }); setPipelinePhase('configure'); }
+        // the server may have changed the table before the connection was lost
+        if (delivered) void syncBackendState?.();
+      }
+    } finally {
+      endTurn();
+    }
+  };
+
+  /** Show what an answer brought: its text, the table, a question about the data, a finished model. */
+  const applyAnswer = async (batchId: string, res: AgentResponse, userText: string, settings: OptimizationSettings | undefined, replied: boolean) => {
+      const viewNow = () => window.location.pathname.split('/')[2] ?? 'conversation';
+      const showSpreadsheet = () => {
+        setTableWorkspaceViewMode('grid');
+        if (viewNow() !== 'conversation') navigate(`/dashboard/conversation?batch=${batchId}`);
+      };
       const reply = res.reply || res.error || 'No response from agent.';
-      const replyContent = cleanAgentReply(reply) || reply;
+      const replyContent = cleanAgentReply(reply) || 'Done. Have a look at the table.';
 
       historyRef.current = [
         ...historyRef.current,
@@ -906,6 +1031,11 @@ export default function LeftPanel() {
       if (uiCmd === 'stream_web_data') {
         // Don't show reply — stream rows live into the spreadsheet
         setPipelinePhase('data');
+        if (useStore.getState().datasetDesign?.status === 'approved') {
+          const domain = res.ui_command!.domain;
+          setTimeout(() => void lookUpOnWeb(domain), 0);   // after this turn has ended
+          return;
+        }
         setIsStreaming(true);
         streamWebBenchmarks(res.ui_command!.stream_url!);
         return;
@@ -916,11 +1046,13 @@ export default function LeftPanel() {
         setPipelinePhase('data');
         setTableWorkspaceViewMode('grid');
         setIsAwaitingDataSelection(true);
+        setDataReopened(false);
         setShowDataSourceModal(true);
         return;
       }
 
-      addMessage({ role: 'ai', content: replyContent });
+      if (!replied) addMessageTo(batchId, { role: 'ai', content: replyContent });
+      setActivity('Updating your pages…');
 
       if (syncBackendState) {
         await syncBackendState();
@@ -945,6 +1077,8 @@ export default function LeftPanel() {
         } catch {}
       }
 
+      if (!isOnScreen(batchId)) return;   // left while the workspace was being refreshed
+
       // A table being designed, or changed since its data was prepared, is approved or
       // edited on the spreadsheet — take the user there instead of leaving them elsewhere.
       const designIsDraft = (res.dataset_design ?? useStore.getState().datasetDesign)?.status === 'draft';
@@ -966,15 +1100,15 @@ export default function LeftPanel() {
 
       // The Configure step lives on the conversation spreadsheet
       if (uiCmd === 'configure_optimization') {
-        if (tab && tab !== 'conversation') {
-          navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`);
+        if (viewNow() !== 'conversation') {
+          navigate(`/dashboard/conversation${batchId ? `?batch=${batchId}` : ''}`);
         }
         return;
       }
 
       // If user is not on conversation tab, navigate to the page that shows this turn's result
-      if (tab && tab !== 'conversation') {
-        const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
+      if (viewNow() !== 'conversation') {
+        const batchQ = batchId ? `?batch=${batchId}` : '';
         let navRoute: string | null = null;
         if (flow === 'C' || flow === 'B' || wm) {
           navRoute = `/dashboard/world-model${batchQ}`;
@@ -982,24 +1116,41 @@ export default function LeftPanel() {
           const base = getRouteForTools(toolsUsed);
           if (base) {
             const sep = base.includes('?') ? '&' : '?';
-            navRoute = activeBatchId ? `${base}${sep}batch=${activeBatchId}` : base;
+            navRoute = batchId ? `${base}${sep}batch=${batchId}` : base;
           }
         }
-        if (navRoute) navigate(navRoute);
+        // already there: keep the tab, the row and the scenario the user has open
+        if (navRoute && (wm || navRoute.split('?')[0] !== window.location.pathname)) navigate(navRoute);
       }
-    } catch (err: any) {
-      console.warn('Agent call error in LeftPanel:', err);
-      const detail = err?.response?.data?.detail || err?.message || 'Something went wrong. Please try again.';
-      addMessage({ role: 'ai', content: `Error: ${detail}` });
-      if (settings) {
-        updateConfigureStep({ submitting: false });
-        setPipelinePhase('configure');
+  };
+
+  // Back in a workspace whose answer arrived in the meantime
+  useEffect(() => {
+    const waiting = activeBatchId ? takeAnswer(activeBatchId) : undefined;
+    if (!waiting) return;
+    void (async () => {
+      await useStore.getState().loadDatasetDesign();
+      if (isOnScreen(activeBatchId)) await applyAnswer(activeBatchId, waiting.res, waiting.text, waiting.settings, true);
+      else keepAnswer(activeBatchId, waiting);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBatchId]);
+
+  // A message still marked as on its way without any work going on: the page was closed or reloaded
+  useEffect(() => {
+    for (const m of conversation) {
+      if (m.status === 'pending' && m.id && useTurn.getState().turn?.messageId !== m.id) {
+        setMessageStatus(activeBatchId, m.id, 'interrupted', 'The page was closed before the answer arrived. The work may still finish, so check your table before you ask again.');
       }
-    } finally {
-      setStreamingReply('');
-      setAgentActivity(null);
-      setIsOptimizing(false);
     }
+  }, [conversation, activeBatchId, setMessageStatus]);
+
+  const retryMessage = (msg: Message) => {
+    if (!msg.id || useTurn.getState().turn) return;
+    if (msg.content.startsWith('Uploading: ')) { fileInputRef.current?.click(); return; }
+    removeMessage(activeBatchId, msg.id);
+    if (msg.request?.optimizationSettings) { setPipelinePhase('optimise'); updateConfigureStep({ submitting: true }); }
+    void sendMessage(msg.retryText ?? msg.content, msg.request?.silent, { optimizationSettings: msg.request?.optimizationSettings, datasetAction: msg.request?.datasetAction });
   };
 
   // Configure step "Build world model" → submit settings through the agent.
@@ -1007,7 +1158,7 @@ export default function LeftPanel() {
   useEffect(() => {
     const handleBuild = (e: Event) => {
       const s = (e as CustomEvent<OptimizationSettings>).detail;
-      if (!s) return;
+      if (!s || useTurn.getState().turn) return;
       const pct = (s.egr_value - 1) * 100;
       const lockedText = s.locked_labels.length
         ? `${s.locked_labels.length} row${s.locked_labels.length === 1 ? '' : 's'} locked`
@@ -1047,7 +1198,7 @@ export default function LeftPanel() {
     };
     window.addEventListener('advisor-send-message' as any, handleCustomPrompt);
     return () => window.removeEventListener('advisor-send-message' as any, handleCustomPrompt);
-  }, [activeBatchId, worldModels, latestForecast, egrTarget]);
+  });
 
   const isBannerActionDone = (actionType: string) => {
     if (actionType === 'upload-data') return screen > 2;
@@ -1059,8 +1210,11 @@ export default function LeftPanel() {
 
   // Auto scroll to bottom of the conversation thread
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversation, isOptimizing, streamingReply, agentActivity]);
+    // a conversation that was just opened starts at its end; after that new messages scroll into view
+    const opened = scrolledBatch.current !== activeBatchId;
+    threadEndRef.current?.scrollIntoView({ behavior: opened ? 'auto' : 'smooth', block: 'end' });
+    if (conversation.length > 0) scrolledBatch.current = activeBatchId;
+  }, [conversation, shownTurn, activeBatchId]);
 
   const handleSend = () => {
     if (!inputVal.trim() || isOptimizing) return;
@@ -1078,20 +1232,20 @@ export default function LeftPanel() {
 
   const handleBannerAction = (actionType: string) => {
     if (actionType === 'upload-data') {
-      navigate('/dashboard/blueprint/general');
+      fileInputRef.current?.click();
     } else if (actionType === 'build-world-model') {
-      navigate('/dashboard/ecr-build/dimensions');
+      go('structure');
     } else if (actionType === 'run-optimisation') {
-      setIsOptimizing(true);
+      beginTurn(activeBatchId);
       runOptimisation(() => {
-        setIsOptimizing(false);
-        navigate('/dashboard/workspace/summary');
+        endTurn();
+        go('results');
       });
     } else if (actionType === 'run-scenario-b') {
-      setIsOptimizing(true);
+      beginTurn(activeBatchId);
       runScenarioB(() => {
-        setIsOptimizing(false);
-        navigate('/dashboard/world-model');
+        endTurn();
+        go('results');
       });
     }
   };
@@ -1102,12 +1256,14 @@ export default function LeftPanel() {
     await ingestFile(file);
   };
 
-  const ingestFile = async (file: File) => {
+  const ingestFile = async (file: File, announce = true): Promise<FileRow[] | null> => {
+    if (useTurn.getState().turn) return null;
+    let fileRows: FileRow[] | null = null;
     // A workspace with an approved table design takes files through the agent so they
     // are matched into the design (same as "Upload my data file" in the data step)
     if (useStore.getState().datasetDesign?.status === 'approved') {
       await uploadIntoPipeline(file);
-      return;
+      return null;
     }
 
     // Capture existing web benchmark data BEFORE clearing state
@@ -1116,30 +1272,42 @@ export default function LeftPanel() {
       r => typeof r.id === 'string' && r.id.startsWith('web_')
     ) ?? false;
 
+    const batchId = useStore.getState().activeBatchId;
+    const id = announce ? crypto.randomUUID() : null;
+    beginTurn(batchId, id);
+    setActivity(`Uploading ${file.name}…`);
+    if (id) addMessage({ role: 'user', id, status: 'pending', content: `Uploading: ${file.name}` });
     try {
-      setIsOptimizing(true);
-      useStore.setState({
-        worldModels: [],
-        optimisationResult: null,
-        scenarios: [],
-        visualTable: {
-          years: { historical: [], projected: [] },
-          growthMultiplier: 1.0,
-          activeScenarioName: `Ingesting ${file.name}...`,
-          rows: [],
-        },
-        workspaceTable: null,
-      });
-
-      let parsedRows: Record<string, any>[] = [];
-      try {
-        const text = await file.text();
-        parsedRows = parseCsvString(text);
-      } catch (parseErr) {
-        console.warn('Client CSV parse notice:', parseErr);
+      // upload first: if the file cannot be read, what is on screen stays as it is
+      const { rows: parsedRows, rowCount, columnCount: colCount } = await uploadTable(file, batchId);
+      fileRows = parsedRows;
+      turnDelivered();
+      settleMessage(batchId);
+      const loaded = parsedRows.length
+        ? `I loaded **${file.name}**: ${rowCount} rows and ${colCount} columns. They are in your table now.\n\nAsk what stands out, or tell me the growth you want to reach.`
+        : `I saved **${file.name}**. It holds text and no table, so your table has not changed. Ask me about it, or tell me what to build from it.`;
+      if (!isHere(batchId)) {
+        addMessageTo(batchId, { role: 'ai', content: loaded });
+        tellElsewhere(batchId, `${file.name} is loaded`);
+        return fileRows;
       }
+      setActivity('Adding it to your table…');
 
-      const res = await api.uploadFile(file, useStore.getState().activeBatchId);
+      // a text without a table only adds to what the advisor knows
+      if (parsedRows.length) {
+        useStore.setState({
+          worldModels: [],
+          optimisationResult: null,
+          scenarios: [],
+          visualTable: {
+            years: { historical: [], projected: [] },
+            growthMultiplier: 1.0,
+            activeScenarioName: `Ingesting ${file.name}...`,
+            rows: [],
+          },
+          workspaceTable: null,
+        });
+      }
 
       if (syncBackendState) {
         await syncBackendState();
@@ -1154,7 +1322,7 @@ export default function LeftPanel() {
           setWorkspaceTable(mergeWebTableWithFileData(existingWebTable, parsedRows, file.name));
         } else {
           // No web data — build a standalone file workspace table
-          const keys = Object.keys(parsedRows[0]);
+          const keys = columnsOf(parsedRows[0]);
           const itemKey = keys.find(k => ['item', 'period', 'quarter', 'year', 'date', 'region', 'segment', 'metric', 'indicator', 'name'].includes(k.toLowerCase())) || keys[0];
           const valKeys = keys.filter(k => k !== itemKey);
           const safeBase = file.name.replace(/[^a-z0-9]/gi, '_').replace(/\.[^.]+$/, '').toLowerCase();
@@ -1188,34 +1356,30 @@ export default function LeftPanel() {
 
       setTableWorkspaceViewMode('grid');
 
-      const rowCount = res?.data?.row_count || parsedRows.length;
-      const colCount = res?.data?.column_count || (parsedRows[0] ? Object.keys(parsedRows[0]).length : 0);
-
-      const aiReply = `# Dataset Ingested: ${file.name} ✓\n\nI have loaded **${file.name}** (${rowCount} records, ${colCount} data dimensions) into your live workspace.\n\n- **Zero Leftover Data**: Workspace initialized from your uploaded file.\n- **Metrics**: Formatted by categories and time periods.\n\n### Recommended Actions:\n- Ask *"What do you think?"* to review top drivers.\n- Ask *"What if growth shifts +5%?"* to test expansion assumptions.`;
-
       addMessage({
         role: 'ai',
-        content: aiReply,
-        chips: [
+        content: loaded,
+        chips: !parsedRows.length ? [] : [
           `Forecast +5%`,
           `Optimize +10%`,
           `Forecast -5%`,
           `What do you think?`,
         ],
       });
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail || err?.message || 'File upload failed';
-      addMessage({
-        role: 'ai',
-        content: `File upload notice: ${detail}`,
-      });
+    } catch (err) {
+      const note = `I could not read ${file.name}. ${failureText(err)}`;
+      if (id) failTurn(batchId, note, false, '', undefined);
+      else addMessageTo(batchId, { role: 'ai', content: note });
     } finally {
-      setIsOptimizing(false);
+      endTurn();
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+    return fileRows;
   };
 
   const isThinking = conversation.some((m) => m.isTyping) || isOptimizing;
+  const isThinkingHere = isThinking && (!turn || turnHere);
+  const elsewhere = useStore(s => (turn && !turnHere ? s.batches.find(b => b.id === turn.batchId)?.name ?? 'another workspace' : null));
 
   // Next step navigation target
   // One shortcut in the chat header to the most useful next view (the rail has all of them)
@@ -1233,30 +1397,46 @@ export default function LeftPanel() {
 
   // Share "the advisor is working" with the shell (status pill, chat rail dot)
   const setUiBusy = useUi(s => s.setBusy);
-  useEffect(() => { setUiBusy(isThinking || isStreaming); }, [isThinking, isStreaming, setUiBusy]);
+  useEffect(() => { setUiBusy(isThinking || isStreaming); return () => setUiBusy(false); }, [isThinking, isStreaming, setUiBusy]);
+
+  const clearConversation = useCallback(() => {
+    // a reply still being written is not restored: its turn would never finish
+    const before = useStore.getState().conversation.filter(m => !m.isTyping);
+    if (!before.length) return;
+    const history = historyRef.current;
+    const batch = useStore.getState().activeBatchId;
+    useStore.setState({ conversation: [] });
+    historyRef.current = [];
+    toast('Conversation cleared', {
+      action: {
+        label: 'Undo',
+        fn: () => {
+          // only into the same workspace, and keep anything said since
+          if (useStore.getState().activeBatchId !== batch) return;
+          useStore.setState({ conversation: [...before, ...useStore.getState().conversation] });
+          historyRef.current = [...history, ...historyRef.current];
+        },
+      },
+    });
+  }, []);
 
   // Top bar → More → Clear conversation
   useEffect(() => {
-    const onReset = () => {
-      useStore.setState({ conversation: [] });
-      historyRef.current = [];
-    };
-    window.addEventListener(RESET_CONVERSATION_EVENT, onReset);
-    return () => window.removeEventListener(RESET_CONVERSATION_EVENT, onReset);
-  }, []);
+    window.addEventListener(RESET_CONVERSATION_EVENT, clearConversation);
+    return () => window.removeEventListener(RESET_CONVERSATION_EVENT, clearConversation);
+  }, [clearConversation]);
 
-  // Other views can put a question in the chat box ("Ask for a forecast" etc.)
+  // Other views open the file picker or the question where the values come from
   useEffect(() => {
-    const onPrefill = (e: Event) => {
-      const text = (e as CustomEvent<string>).detail;
-      if (typeof text !== 'string') return;
-      setLeftSidebarOpen(true);
-      setInputVal(text);
-      requestAnimationFrame(() => (document.querySelector('[data-testid=composer]') as HTMLTextAreaElement | null)?.focus());
+    const onPick = () => fileInputRef.current?.click();
+    const onChoose = () => { setDataReopened(true); setShowDataSourceModal(true); };
+    window.addEventListener(PICK_FILE_EVENT, onPick);
+    window.addEventListener(CHOOSE_DATA_EVENT, onChoose);
+    return () => {
+      window.removeEventListener(PICK_FILE_EVENT, onPick);
+      window.removeEventListener(CHOOSE_DATA_EVENT, onChoose);
     };
-    window.addEventListener(PREFILL_COMPOSER_EVENT, onPrefill);
-    return () => window.removeEventListener(PREFILL_COMPOSER_EVENT, onPrefill);
-  }, [setLeftSidebarOpen]);
+  }, []);
 
   // Start screen hands over a first question and/or file for the new workspace
   const startedRef = useRef(false);
@@ -1266,23 +1446,23 @@ export default function LeftPanel() {
     if (!pending) return;
     startedRef.current = true;
     void (async () => {
-      if (pending.file) await ingestFile(pending.file);
+      const rows = pending.file ? await ingestFile(pending.file, false) : null;
+      // the reason is already in the conversation; the question still goes ahead
+      const arrived = pending.file && rows ? pending.file : null;
+      if (pending.file && !arrived && !pending.question) return;
       // tell the assistant the file is already in the workspace so it shapes the table from it
       const q = pending.question || (pending.file ? 'Build my table from the attached file' : '');
       let note = '';
-      if (pending.file) {
-        note = `\n\nI attached ${pending.file.name}; it is already uploaded to this workspace. Use its rows and periods.`;
-        // CSV: spell out the shape so the table is designed to match the file
-        if (/\.csv$/i.test(pending.file.name)) {
-          try {
-            const rows = parseCsvString(await pending.file.text());
-            const cols = rows.length ? Object.keys(rows[0]) : [];
-            if (cols.length) {
-              const names = rows.map(r => String(r[cols[0]] ?? '').trim()).filter(Boolean).slice(0, 25);
-              note += `\nColumns: ${cols.join(', ')}.`;
-              if (names.length) note += `\nRows (${cols[0]}): ${names.join(', ')}${rows.length > names.length ? ', …' : ''}.`;
-            }
-          } catch { /* the note above is enough */ }
+      if (arrived && rows) {
+        note = `\n\nI attached ${arrived.name}; it is already uploaded to this workspace. ${rows.length ? 'Use its rows and periods.' : 'It is a text, so base the table on what it says.'}`;
+        // spell out the shape so the table is designed to match the file
+        const cols = rows.length ? columnsOf(rows[0]) : [];
+        if (cols.length) {
+          note += `\nColumns: ${cols.join(', ')}.`;
+          // the values too when the file is small, so the table starts from them instead of estimates
+          const small = rows.length * cols.length <= 400;
+          const list = rows.slice(0, small ? rows.length : 25).map(r => (small ? cols.map(c => `${r[c] ?? ''}`).join(', ') : `${r[cols[0]] ?? ''}`)).filter(Boolean);
+          if (list.length) note += small ? `\nRows:\n${list.join('\n')}\nThese come from the file, so enter them as estimates: the file itself is matched in once the table is approved.` : `\nRows (${cols[0]}): ${list.join(', ')}${rows.length > list.length ? ', …' : ''}.`;
         }
       }
       if (q) await sendMessage(q + note);
@@ -1291,15 +1471,50 @@ export default function LeftPanel() {
   }, [activeBatchId]);
 
   const [copied, setCopied] = useState<number | null>(null);
+  // Floating reply card (chat closed): hidden until the next reply arrives
+  const [hiddenReply, setHiddenReply] = useState<string | null>(null);
+  // The reply card is for answers given while the page is open, not for the last one of an earlier visit
+  const [talked, setTalked] = useState(false);
+  if (isThinkingHere && !talked) setTalked(true);
   const copyMessage = (idx: number, text: string) => {
     void navigator.clipboard.writeText(text);
     setCopied(idx);
     setTimeout(() => setCopied(c => (c === idx ? null : c)), 1400);
   };
 
-  const asideClass = `fixed lg:static top-[52px] lg:top-0 bottom-0 left-0 z-40 w-[360px] xl:w-[400px] max-w-[88vw] lg:h-full bg-white border-r border-line flex flex-col isolate shrink-0 transition-transform duration-300 ease-out ${
-    leftSidebarOpen ? 'translate-x-0 shadow-[var(--sh2)] lg:shadow-none' : '-translate-x-full lg:hidden'
+  // The panel slides out before it is hidden; focus mode hides the panel and the floating box
+  const open = leftSidebarOpen && !hidden;
+  const panel = usePresence(open || null, 240);
+  const entering = useReopened(open);
+
+  // Latest finished reply, shown above the floating composer while the panel is closed
+  let lastReplyIdx = -1;
+  for (let i = conversation.length - 1; i >= 0; i--) {
+    if (conversation[i].role === 'ai' && !conversation[i].isTyping) { lastReplyIdx = i; break; }
+  }
+  const lastReply = conversation[lastReplyIdx]?.content ?? '';
+  // what is being answered, for when the conversation is closed
+  const question = userMessageText(conversation.find(m => m.id && m.id === shownTurn?.messageId)?.content ?? '').split('\n')[0];
+  const writing = streamingText(shownTurn?.text ?? '');
+  const last = conversation[conversation.length - 1];
+  // its answer is in the conversation already; only the pages are still being brought up to date
+  const answered = !!shownTurn?.messageId && conversation.some(m => m.id === shownTurn.messageId && !m.status) && last?.role === 'ai';
+  const unanswered = last?.status === 'failed' || last?.status === 'interrupted' ? last : null;
+  const floatingReply = writing || (talked && lastReply !== hiddenReply ? lastReply : '');
+  const float = usePresence((!leftSidebarOpen && !hidden) || null, 200);
+  const reply = usePresence(floatingReply || isThinkingHere || unanswered ? { text: isThinkingHere && !writing && !answered ? '' : floatingReply, unanswered } : null, 200, (a, b) => a.text === b.text && a.unanswered === b.unanswered);
+
+  const asideClass = `v-aside ${panel.closing ? 'closing' : entering ? 'entering' : ''} fixed lg:static top-[52px] lg:top-0 bottom-0 left-0 z-40 w-[360px] xl:w-[400px] max-w-[88vw] lg:h-full bg-white border-r border-line flex flex-col isolate shrink-0 transition-transform duration-300 ease-out ${
+    open ? 'translate-x-0 shadow-[var(--sh2)] lg:shadow-none' : `-translate-x-full lg:translate-x-0 ${panel.closing ? '' : 'lg:hidden'}`
   }`;
+
+  // Tell the page how much room the input and the suggestions take
+  const floatBase = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setFloatBase(el.offsetHeight));
+    ro.observe(el);
+    return () => { ro.disconnect(); setFloatBase(0); };
+  }, []);
 
   if (selectedProvenanceMetric !== null) {
     return (
@@ -1313,7 +1528,81 @@ export default function LeftPanel() {
   const canRunGoals = scenarioCount > 0 || livePhase === 'configure' || livePhase === 'result';
   const suggestions = canRunGoals ? ['Forecast +5%', 'Optimize +10%', 'Forecast -5%', 'Recommend'] : [];
 
+  const chips = suggestions.length > 0 && <div className="flex flex-wrap gap-1.5">
+          {suggestions.map(chip => (
+            <button key={chip} className="v-chip" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={() => void sendMessage(chip)} disabled={isThinking}>
+              {chip}
+            </button>
+          ))}
+        </div>;
+
+  // `live` is false for the copy that is fading out
+  const renderComposer = (live: boolean) => (
+        <div className={`border border-line rounded-[10px] bg-white focus-within:border-[#B9CCEA] focus-within:shadow-[var(--sh3)] transition-all flex items-end gap-1 p-1.5 pl-1 ${leftSidebarOpen ? '' : 'shadow-[var(--sh2)]'}`}>
+          <button
+            type="button"
+            className="v-ib sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isThinking}
+            title="Attach CSV, Excel or JSON"
+            aria-label="Attach a data file"
+          >
+            <Paperclip />
+          </button>
+          <textarea
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={isThinking}
+            rows={1}
+            placeholder={elsewhere ? `Still answering in “${elsewhere}”…` : isThinking ? 'Working on it…' : 'Ask, or describe a change…'}
+            aria-label="Message"
+            data-testid={live ? 'composer' : undefined}
+            className="flex-1 min-w-0 border-0 resize-none bg-transparent text-[14px] leading-[1.45] text-ink placeholder:text-faint outline-none py-1.5 max-h-36 field-sizing-content disabled:opacity-60"
+          />
+          <button
+            onClick={handleSend}
+            disabled={!inputVal.trim() || isThinking}
+            className="v-btn primary sm !w-8 !px-0"
+            aria-label="Send"
+            data-testid={live ? 'send' : undefined}
+          >
+            {isThinking ? <Loader2 className="animate-spin" /> : <Send />}
+          </button>
+        </div>
+  );
+
+  const floating = float.shown && (
+    <div className={`v-float ${float.closing ? 'closing' : ''}`} inert={float.closing} data-testid={float.closing ? undefined : 'floating-composer'}>
+      {reply.shown && (
+        <FloatingReply
+          key={conversation.filter(m => m.role === 'user').length}
+          closing={reply.closing}
+          onOpenChat={() => setLeftSidebarOpen(true)}
+          footer={isThinkingHere && reply.shown.text ? <TurnLine /> : undefined}
+          onHide={!isThinking && lastReplyIdx >= 0 ? () => setHiddenReply(lastReply) : undefined}
+        >
+          {reply.shown.unanswered
+            ? <MessageStatus msg={reply.shown.unanswered} onRetry={() => retryMessage(reply.shown!.unanswered!)} disabled={isThinking} />
+            : reply.shown.text
+              ? renderFormattedText(reply.shown.text, false)
+              : (
+                <span className="flex flex-col gap-1">
+                  {question && <span className="truncate font-medium text-ink" data-testid="floating-question">{question}</span>}
+                  <TurnLine />
+                </span>
+              )}
+        </FloatingReply>
+      )}
+      <div ref={floatBase} className="v-float-base">
+        {chips}
+        {renderComposer(!float.closing)}
+      </div>
+    </div>
+  );
+
   return (
+    <>
     <aside className={asideClass} aria-label="Conversation" data-testid="conversation">
       {/* Header */}
       <div className="h-[50px] shrink-0 flex items-center gap-1.5 pl-4 pr-2 border-b border-line2">
@@ -1327,7 +1616,7 @@ export default function LeftPanel() {
           className="v-ib sm"
           title="Clear conversation (the table stays)"
           aria-label="Clear conversation"
-          onClick={() => { useStore.setState({ conversation: [] }); historyRef.current = []; }}
+          onClick={clearConversation}
         >
           <Trash2 />
         </button>
@@ -1339,7 +1628,7 @@ export default function LeftPanel() {
       {/* Thread */}
       <div className="flex-1 overflow-y-auto px-4 pt-4 pb-2 flex flex-col gap-4 custom-scrollbar min-h-0" aria-live="polite">
         {conversation.length === 0 && (
-          <div className="my-auto text-center px-4 py-8 flex flex-col items-center gap-2">
+          <div className="v-fade-in my-auto text-center px-4 py-8 flex flex-col items-center gap-2">
             <img src="/brand/inferalytics-icon.svg" alt="" className="w-9 h-9 mb-1" />
             <div className="text-[15px] font-semibold text-ink">What do you want to work out?</div>
             <div className="text-[13px] text-ink-muted max-w-[280px]">Describe a decision or a plan. I'll sketch the table while we talk.</div>
@@ -1360,11 +1649,13 @@ export default function LeftPanel() {
           }
           if (!isAI) {
             return (
-              <div key={idx} className="v-msg-u select-text">
-                {renderFormattedText(msg.content, false)}
-              </div>
+              <React.Fragment key={msg.id ?? idx}>
+                <div className="v-msg-u select-text">{renderFormattedText(userMessageText(msg.content), false)}</div>
+                <MessageStatus msg={msg} onRetry={() => retryMessage(msg)} disabled={isThinking} />
+              </React.Fragment>
             );
           }
+          if (msg.status) return <MessageStatus key={msg.id ?? idx} msg={msg} onRetry={() => retryMessage(msg)} disabled={isThinking} />;
           return (
             <div key={idx} className="v-msg-a group">
               <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
@@ -1416,66 +1707,23 @@ export default function LeftPanel() {
             <div className="mb flex items-center gap-2 text-ink-muted pt-1"><span className="v-spin" />Researching figures on the web…</div>
           </div>
         )}
-        {streamingReply && (
+        {writing && (
           <div className="v-msg-a">
             <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
-            <div className="mb select-text">{renderFormattedText(streamingReply, false)}</div>
+            <div className="mb select-text">{renderFormattedText(writing, false)}</div>
           </div>
         )}
-        {isThinking && !streamingReply && (
-          <div className="v-msg-a" data-testid="thinking">
-            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
-            <div className="mb flex items-center gap-2 text-ink-muted pt-1"><span className="v-spin" />{agentActivity ?? 'Thinking…'}</div>
-          </div>
-        )}
+        {shownTurn && <TurnStatus brief={!!writing || answered} />}
 
         <div ref={threadEndRef} />
       </div>
 
       {/* Footer: suggestions + composer */}
       <div className="shrink-0 px-3 pb-3 pt-2 flex flex-col gap-2">
-        {suggestions.length > 0 && <div className="flex flex-wrap gap-1.5">
-          {suggestions.map(chip => (
-            <button key={chip} className="v-chip" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={() => void sendMessage(chip)} disabled={isThinking}>
-              {chip}
-            </button>
-          ))}
-        </div>}
-
+        {panel.shown && chips}
         <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv,.xlsx,.xls,.docx,.doc,.json" className="hidden" />
 
-        <div className="border border-line rounded-[10px] bg-white focus-within:border-[#B9CCEA] focus-within:shadow-[var(--sh2)] transition-all flex items-end gap-1 p-1.5 pl-1">
-          <button
-            type="button"
-            className="v-ib sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isThinking}
-            title="Attach CSV, Excel or JSON"
-            aria-label="Attach a data file"
-          >
-            <Paperclip />
-          </button>
-          <textarea
-            value={inputVal}
-            onChange={(e) => setInputVal(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={isThinking}
-            rows={1}
-            placeholder={isThinking ? (agentActivity ?? 'Working…') : 'Ask, or describe a change…'}
-            aria-label="Message"
-            data-testid="composer"
-            className="flex-1 min-w-0 border-0 resize-none bg-transparent text-[14px] leading-[1.45] text-ink placeholder:text-faint outline-none py-1.5 max-h-36 field-sizing-content disabled:opacity-60"
-          />
-          <button
-            onClick={handleSend}
-            disabled={!inputVal.trim() || isThinking}
-            className="v-btn primary sm !w-8 !px-0"
-            aria-label="Send"
-            data-testid="send"
-          >
-            {isThinking ? <Loader2 className="animate-spin" /> : <Send />}
-          </button>
-        </div>
+        {panel.shown && renderComposer(open)}
       </div>
 
       <input ref={pipelineFileRef} type="file" accept=".csv,.xlsx,.xls,.json" className="hidden" onChange={handlePipelineFileInput} />
@@ -1484,8 +1732,12 @@ export default function LeftPanel() {
           onYes={handleModalYes}
           onNo={handleModalNo}
           onEstimates={datasetDesign?.status === 'approved' ? handleModalEstimates : undefined}
+          estimated={estimatedCells}
+          onClose={dataReopened ? () => setShowDataSourceModal(false) : undefined}
         />
       )}
     </aside>
+    {floating}
+    </>
   );
 }

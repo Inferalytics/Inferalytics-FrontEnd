@@ -3,6 +3,8 @@ import { MessageSquare, Target, Network } from 'lucide-react';
 
 interface AuthLayoutProps {
   children: React.ReactNode;
+  /** Signed in: the form leaves and a short "opening" note takes its place. */
+  leaving?: boolean;
 }
 
 const POINTS = [
@@ -42,7 +44,7 @@ function TreePicture() {
   );
 }
 
-export default function AuthLayout({ children }: AuthLayoutProps) {
+export default function AuthLayout({ children, leaving = false }: AuthLayoutProps) {
   return (
     <div className="flex h-screen w-screen overflow-hidden font-sans bg-page">
       {/* Brand panel */}
@@ -83,8 +85,13 @@ export default function AuthLayout({ children }: AuthLayoutProps) {
       {/* Form column */}
       <div className="flex-1 lg:w-[50%] xl:w-[45%] h-full overflow-y-auto flex flex-col items-center justify-center p-6">
         <img src="/brand/inferalytics-logo-full.svg" alt="Inferalytics" className="h-7 w-auto mb-8 lg:hidden" />
-        <div className="w-full max-w-[390px] animate-float-up">
-          {children}
+        <div className="relative w-full max-w-[390px] animate-float-up">
+          <div className={leaving ? 'v-leave-up' : ''} inert={leaving}>{children}</div>
+          {leaving && (
+            <div className="v-stg absolute inset-0 flex items-center justify-center gap-2.5 text-[14px] font-semibold text-ink" style={{ animationDelay: '180ms' }} role="status" data-testid="auth-leaving">
+              <span className="v-spin" />Opening your workspaces…
+            </div>
+          )}
         </div>
       </div>
     </div>

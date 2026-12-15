@@ -108,7 +108,7 @@ export default function ConfigureBar() {
 
         {(allLocked || !pctValid) && (
           <span className="text-[11px] text-[#DC2626] font-medium">
-            {allLocked ? 'Unlock at least one row to optimize.' : `Target must be between ${MIN_PCT}% and +${MAX_PCT}%.`}
+            {allLocked ? 'Unlock at least one row, so something can change.' : `Target must be between ${MIN_PCT}% and +${MAX_PCT}%.`}
           </span>
         )}
 
@@ -119,7 +119,7 @@ export default function ConfigureBar() {
           className="flex items-center gap-1.5 h-8 px-4 rounded-lg bg-[#0E6BD8] hover:bg-[#0B5FBF] text-white text-[11.5px] font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          <span>{submitting ? 'Optimizing…' : 'Build world model'}</span>
+          <span>{submitting ? 'Building…' : 'Build world model'}</span>
         </button>
       </div>
     </div>

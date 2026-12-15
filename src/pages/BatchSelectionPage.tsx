@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, AlertCircle, Sparkles, TrendingUp, DollarSign, Activity, Search, Paperclip, Upload, FileText, X, Trash2 } from 'lucide-react';
 import { AccountMenu } from '../components/layout/TopBar';
 import { Dialog } from '../components/v4/Menu';
+import { toast } from '../components/v4/Toast';
+import { afterExit } from '../lib/motion';
 import { setPendingStart } from '../lib/pendingStart';
 import api from '../api';
 import type { SessionBatch } from '../types/api';
@@ -21,45 +23,33 @@ function formatDate(iso?: string) {
   }
 }
 
-// Curated starter templates with executive data models
+// Starting points: each one asks the advisor for a table, so it works like any other workspace
 const STARTER_WORKSPACES = [
   {
-    id: 'starter-healthcare',
-    name: 'Healthcare Macroeconomic Outlook (2020–2030)',
-    desc: 'CMS & BEA Historical Actuals, Personal Healthcare Projections, GDP Deflators & Price Indices',
-    icon: Activity,
-    badge: 'CMS / BEA Baseline',
-    highlight: '$7.36T Projections',
+    id: 'starter-healthcare', name: 'Healthcare spending outlook', icon: Activity, badge: 'Healthcare',
+    desc: 'National spending on hospital care, physician services, prescription drugs and other care',
+    question: 'Build a yearly table of US national health spending in $B, 2020 to 2024: hospital care, physician and clinical services, prescription drugs, and other care, with a calculated total. Fill it with your best estimates.',
   },
   {
-    id: 'starter-growth',
-    name: 'SaaS Revenue Growth & 12% Expansion Model',
-    desc: 'Total ARR scaling, Enterprise Tier Expansion, Net Dollar Retention (NDR) & Churn Reduction',
-    icon: TrendingUp,
-    badge: 'Growth Model',
-    highlight: '12% Annual Target',
+    id: 'starter-growth', name: 'SaaS revenue growth', icon: TrendingUp, badge: 'Growth',
+    desc: 'Recurring revenue by customer tier, ready for a 12% growth goal',
+    question: 'Build a yearly table of recurring revenue in $M for a SaaS company, 2020 to 2024: enterprise, mid-market and small business tiers, with a calculated total. Fill it with typical estimates. I want to plan 12% growth.',
   },
   {
-    id: 'starter-cost',
-    name: 'Operating Cost Optimization & Margin Structure',
-    desc: 'OpEx discipline, R&D vs S&M Allocation, Gross Margin % Expansion & Free Cash Flow',
-    icon: DollarSign,
-    badge: 'Cost Discipline',
-    highlight: '85.2% Margin Goal',
+    id: 'starter-cost', name: 'Operating cost plan', icon: DollarSign, badge: 'Costs',
+    desc: 'R&D, sales and marketing, and general costs, to see where savings would come from',
+    question: 'Build a yearly table of operating costs in $M for a software company, 2020 to 2024: research and development, sales and marketing, and general and administrative, with a calculated total. Fill it with typical estimates. I want to see where savings could come from.',
   },
   {
-    id: 'starter-pricing',
-    name: 'Price Elasticity & Inflation Sensitivity',
-    desc: 'Average Selling Price (ASP), Contract Volume Retention, Price Sensitivity & CPI-U Deflator',
-    icon: Sparkles,
-    badge: 'Price Sensitivity',
-    highlight: '-0.62 Elasticity',
+    id: 'starter-pricing', name: 'Pricing and volume', icon: Sparkles, badge: 'Pricing',
+    desc: 'Revenue by plan, with price and customers as context',
+    question: 'Build a yearly table for pricing decisions, 2020 to 2024: revenue in $M for the basic, standard and premium plans with a calculated total, and average price per month in $ as a context row that is not optimised. Fill it with typical estimates.',
   },
 ];
 
 export default function BatchSelectionPage() {
   const navigate = useNavigate();
-  const { createBatchApi, switchBatchApi, deleteBatchApi, batches: storeBatches, setVisualTable, resetTableData } = useStore();
+  const { createBatchApi, switchBatchApi, deleteBatchApi, batches: storeBatches} = useStore();
 
   const [loading, setLoading] = useState(true);
   const [batches, setBatches] = useState<SessionBatch[]>([]);
@@ -128,154 +118,16 @@ export default function BatchSelectionPage() {
   };
 
   const handleSelectStarter = async (starter: typeof STARTER_WORKSPACES[0]) => {
+    if (selecting || !createBatchApi) return;
     setSelecting(starter.id);
+    setStartError('');
     try {
-      let createdId = '';
-      if (createBatchApi) {
-        createdId = await createBatchApi(starter.name);
-      } else {
-        const res = await api.createBatch(starter.name);
-        createdId = res.data.batch_id;
-        await api.switchBatch(createdId);
-      }
-
-      // Configure starter visual table
-      if (starter.id === 'starter-healthcare') {
-        resetTableData();
-      } else if (starter.id === 'starter-growth') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 1.12,
-          activeScenarioName: '12% Annual Growth Trajectory (2020–2030)',
-          rows: [
-            {
-              id: 'arr_total',
-              name: 'Total Annual Recurring Revenue (ARR)',
-              section: 'Revenue & Bookings ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 42.5, '2021': 54.8, '2022': 68.2, '2023': 76.4,
-                '2024': 85.6, '2025': 95.8, '2026': 107.3, '2027': 120.2,
-                '2028': 134.6, '2029': 150.8, '2030': 168.9
-              }
-            },
-            {
-              id: 'arr_ent',
-              name: 'Enterprise Tier ARR',
-              section: 'Revenue & Bookings ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 24.1, '2021': 32.5, '2022': 41.0, '2023': 46.8,
-                '2024': 53.4, '2025': 60.8, '2026': 69.4, '2027': 79.1,
-                '2028': 90.2, '2029': 102.8, '2030': 117.2
-              }
-            },
-            {
-              id: 'ndr',
-              name: 'Net Dollar Retention (NDR) %',
-              section: 'Key Performance Ratios',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 114.2, '2021': 116.5, '2022': 118.0, '2023': 119.5,
-                '2024': 121.0, '2025': 122.4, '2026': 123.8, '2027': 125.0,
-                '2028': 126.2, '2029': 127.5, '2030': 128.8
-              }
-            },
-            {
-              id: 'churn',
-              name: 'Gross Logo Churn Rate %',
-              section: 'Key Performance Ratios',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 6.8, '2021': 6.2, '2022': 5.8, '2023': 5.4,
-                '2024': 5.0, '2025': 4.7, '2026': 4.4, '2027': 4.2,
-                '2028': 4.0, '2029': 3.8, '2030': 3.6
-              }
-            }
-          ]
-        });
-      } else if (starter.id === 'starter-cost') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 0.95,
-          activeScenarioName: 'Operating Cost Optimization (2020–2030)',
-          rows: [
-            {
-              id: 'opex',
-              name: 'Total Operating Expenses (OpEx)',
-              section: 'Operating Expenses ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 38.2, '2021': 46.5, '2022': 55.4, '2023': 52.6,
-                '2024': 49.8, '2025': 47.3, '2026': 45.0, '2027': 43.2,
-                '2028': 41.5, '2029': 40.0, '2030': 38.6
-              }
-            },
-            {
-              id: 'gross_margin',
-              name: 'Gross Margin %',
-              section: 'Margin & Profitability',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 71.4, '2021': 73.0, '2022': 74.8, '2023': 76.5,
-                '2024': 78.2, '2025': 79.8, '2026': 81.2, '2027': 82.5,
-                '2028': 83.6, '2029': 84.5, '2030': 85.2
-              }
-            }
-          ]
-        });
-      } else if (starter.id === 'starter-pricing') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 1.05,
-          activeScenarioName: 'Price Elasticity & Inflation Outlook (2020–2030)',
-          rows: [
-            {
-              id: 'asp',
-              name: 'Average Selling Price (ASP) ($/mo)',
-              section: 'Pricing & Unit Metrics',
-              unit: '$',
-              isCurrency: true,
-              values: {
-                '2020': 450.0, '2021': 480.0, '2022': 520.0, '2023': 565.0,
-                '2024': 610.0, '2025': 655.0, '2026': 705.0, '2027': 760.0,
-                '2028': 815.0, '2029': 875.0, '2030': 940.0
-              }
-            },
-            {
-              id: 'elasticity',
-              name: 'Price Elasticity Coefficient (e)',
-              section: 'Elasticity & Sensitivity',
-              unit: 'Index',
-              isCurrency: false,
-              values: {
-                '2020': -0.72, '2021': -0.68, '2022': -0.65, '2023': -0.62,
-                '2024': -0.60, '2025': -0.58, '2026': -0.56, '2027': -0.55,
-                '2028': -0.54, '2029': -0.52, '2030': -0.51
-              }
-            }
-          ]
-        });
-      }
-
-      navigate(`/dashboard/conversation${createdId ? `?batch=${createdId}` : ''}`);
+      const id = await createBatchApi(starter.name);
+      setPendingStart(id, starter.question);
+      navigate(`/dashboard/conversation?batch=${id}`);
     } catch {
-      navigate('/dashboard/conversation');
+      setStartError('Could not create the workspace. Please try again.');
+      setSelecting(null);
     }
   };
 
@@ -312,6 +164,7 @@ export default function BatchSelectionPage() {
   const [startError, setStartError] = useState('');
   const [toDelete, setToDelete] = useState<SessionBatch | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLTextAreaElement>(null);
 
@@ -344,9 +197,14 @@ export default function BatchSelectionPage() {
     if (!toDelete || !deleteBatchApi) return;
     setDeleting(true);
     try {
-      await deleteBatchApi(toDelete.batch_id);
-      setBatches(prev => prev.filter(b => b.batch_id !== toDelete.batch_id));
+      const gone = toDelete;
+      const ok = await deleteBatchApi(gone.batch_id);
       setToDelete(null);
+      toast(ok ? `Deleted “${gone.batch_name}”` : `The server could not delete “${gone.batch_name}”. It may come back when you reload.`, { tone: ok ? 'ok' : 'err' });
+      setRemoving(gone.batch_id);
+      await afterExit(200);
+      setBatches(prev => prev.filter(b => b.batch_id !== gone.batch_id));
+      setRemoving(null);
     } finally { setDeleting(false); }
   };
 
@@ -380,7 +238,7 @@ export default function BatchSelectionPage() {
           onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setStartFile(f); }}
         >
           {startFile && (
-            <div className="mb-2 inline-flex items-center gap-2 h-7 pl-2.5 pr-1 rounded-md border border-[#A9DCC3] bg-[#F6FCF9] text-[12.5px] text-[var(--file)]">
+            <div className="v-fade-in mb-2 inline-flex items-center gap-2 h-7 pl-2.5 pr-1 rounded-md border border-[#A9DCC3] bg-[#F6FCF9] text-[12.5px] text-[var(--file)]">
               <FileText className="h-3.5 w-3.5" />
               <span className="max-w-[260px] truncate">{startFile.name}</span>
               <button className="v-ib sm !w-5 !h-5" aria-label="Remove file" onClick={() => setStartFile(null)}><X /></button>
@@ -403,11 +261,11 @@ export default function BatchSelectionPage() {
             <button className="v-ib" onClick={() => fileRef.current?.click()} aria-label="Attach a file" title="Attach CSV, Excel or JSON"><Paperclip /></button>
             <span className="flex-1 text-[12px] text-faint hidden sm:block">Enter to start · Shift+Enter for a new line · drop a file here</span>
             <button className="v-btn primary" onClick={() => void start()} disabled={(!question.trim() && !startFile) || starting} data-testid="start-go">
-              {starting ? <span className="v-spin" /> : null}Start<ArrowRight />
+              {starting ? <><span className="v-spin" />Creating your workspace…</> : <>Start<ArrowRight /></>}
             </button>
           </div>
         </div>
-        {startError && <div className="mt-3 text-[13px] text-err flex items-center gap-1.5"><AlertCircle className="h-4 w-4" />{startError}</div>}
+        {startError && <div role="alert" className="v-shake mt-3 text-[13px] text-err flex items-center gap-1.5"><AlertCircle className="h-4 w-4" />{startError}</div>}
 
         <div className="v-stg flex gap-2 flex-wrap justify-center mt-4 max-w-[720px]" style={{ animationDelay: '200ms' }}>
           {PROMPTS.map((p, i) => (
@@ -420,7 +278,7 @@ export default function BatchSelectionPage() {
           <section aria-labelledby="tpl-h">
             <div className="flex items-baseline justify-between mb-2.5">
               <h2 id="tpl-h" className="v-label">Start from a template</h2>
-              <span className="text-[12px] text-faint">Real structured data, ready to explore</span>
+              <span className="text-[12px] text-faint">Starts with estimates you can replace</span>
             </div>
             <div className="grid sm:grid-cols-2 gap-2.5">
               {STARTER_WORKSPACES.map(st => {
@@ -435,7 +293,6 @@ export default function BatchSelectionPage() {
                     </span>
                     <b className="text-[14px] text-ink mt-1.5 leading-snug">{st.name}</b>
                     <span className="text-[12.5px] text-ink-muted leading-snug">{st.desc}</span>
-                    <span className="text-[12px] text-btn font-semibold mt-1">{st.highlight}</span>
                   </button>
                 );
               })}
@@ -451,12 +308,12 @@ export default function BatchSelectionPage() {
             </div>
 
             {showCreateForm && (
-              <form onSubmit={handleCreateBatch} className="flex gap-1.5 mb-2.5">
+              <form onSubmit={handleCreateBatch} className="v-fade-in flex gap-1.5 mb-2.5">
                 <input className="v-input" autoFocus placeholder="Workspace name" value={newBatchName} onChange={e => setNewBatchName(e.target.value)} disabled={creating} />
                 <button className="v-btn primary sm !h-[34px]" disabled={creating || !newBatchName.trim()}>{creating ? <span className="v-spin" /> : 'Create'}</button>
               </form>
             )}
-            {createError && <div className="mb-2 text-[12.5px] text-err">{createError}</div>}
+            {createError && <div role="alert" className="v-shake mb-2 text-[12.5px] text-err">{createError}</div>}
 
             {batches.length > 4 && (
               <div className="relative mb-2">
@@ -471,7 +328,7 @@ export default function BatchSelectionPage() {
                 <div className="px-3.5 py-4 text-[13px] text-faint">{filter ? 'No workspaces match.' : 'Nothing yet — your workspaces will appear here.'}</div>
               )}
               {sorted.slice(0, 12).map(b => (
-                <div key={b.batch_id} className="group flex items-center hover:bg-page">
+                <div key={b.batch_id} className={`v-fade-in group flex items-center hover:bg-page ${removing === b.batch_id ? 'v-row-out' : ''}`}>
                   <button className="flex-1 min-w-0 text-left px-3.5 py-2.5" onClick={() => void handleSelectBatch(b.batch_id)} data-testid="recent-item">
                     <span className="block text-[13.5px] text-ink truncate font-medium">{b.batch_name}</span>
                     <span className="block text-[12px] text-faint">{formatDate(b.created_at)}{b.batch_id === activeBatchId ? ' · last opened' : ''}</span>

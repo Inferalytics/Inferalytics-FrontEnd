@@ -153,14 +153,11 @@ export default function CombinedSpreadsheetTable({
               className="h-7 pl-7 pr-2.5 text-[11px] rounded-md border border-[#DCE3F0] bg-white focus:outline-none focus:border-[#0E6BD8] text-warm-text placeholder:text-warm-muted/60 font-sans w-32 sm:w-44 transition-all"
             />
           </div>
-          <span className="text-[10px] text-warm-muted/70 italic hidden lg:inline">
-            Sticky header &amp; frozen first col
-          </span>
         </div>
       </div>
 
       {/* ── Table Container ── */}
-      <div className="flex-1 min-h-0 overflow-auto custom-scrollbar relative w-full select-text">
+      <div className="v-end flex-1 min-h-0 overflow-auto custom-scrollbar relative w-full select-text">
         <table className="w-full border-separate border-spacing-0 font-sans text-left">
           {/* ── Table Header (Sticky top) ── */}
           <thead className="sticky top-0 z-20 shadow-xs">
@@ -168,7 +165,7 @@ export default function CombinedSpreadsheetTable({
               {visibleColumns.map((col, idx) => {
                 const isItem = col.id === 'item';
                 const cat = categorizeColumn(col.id);
-                const isRightAlign = cat === 'file' || cat === 'scenario' || cat === 'forecast' || col.id === 'Value';
+                const isRightAlign = cat === 'file' || cat === 'scenario' || cat === 'forecast' || col.id === 'Value' || displayedRows.some(r => typeof r[col.id] === 'number');
 
                 return (
                   <th

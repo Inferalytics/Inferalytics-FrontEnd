@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { usePresence } from '../../lib/motion';
 
 /**
  * Anchored popover menu: closes on outside click, Escape, or when an item calls close().
@@ -27,6 +28,7 @@ export function Menu({
   const open = controlledOpen ?? innerOpen;
   const setOpen = (v: boolean) => { if (onOpenChange) onOpenChange(v); else setInnerOpen(v); };
   const ref = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open || null, 140);
   const popRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
 
@@ -64,11 +66,11 @@ export function Menu({
   return (
     <div className={`relative ${className}`} ref={ref}>
       {trigger({ open, toggle: () => setOpen(!open) })}
-      {open && pos && createPortal(
+      {presence.shown && pos && createPortal(
         <div
           ref={popRef}
           role="menu"
-          className="v-pop"
+          className={`v-pop ${presence.closing ? 'closing' : ''}`}
           style={{ position: 'fixed', zIndex: 70, width: Math.min(width, window.innerWidth - 16), left: pos.left, top: pos.top, maxHeight: pos.maxHeight, overflowY: 'auto' }}
         >
           {children(() => setOpen(false))}
@@ -87,11 +89,12 @@ export function Dialog({ open, onClose, children, width }: { open: boolean; onCl
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-  if (!open) return null;
+  const { shown, closing } = usePresence(open ? children : null, 160);
+  if (!shown) return null;
   return (
     <>
-      <div className="v-scrim" onClick={onClose} />
-      <div className="v-dlg" role="dialog" aria-modal="true" style={width ? { width: `min(${width}px, 92vw)` } : undefined}>{children}</div>
+      <div className={`v-scrim ${closing ? 'closing' : ''}`} onClick={closing ? undefined : onClose} />
+      <div className={`v-dlg ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" style={width ? { width: `min(${width}px, 92vw)` } : undefined}>{shown}</div>
     </>
   );
 }

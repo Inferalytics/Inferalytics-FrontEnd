@@ -11,8 +11,10 @@
  * All labels and field names come from hierarchy_schema — nothing is hardcoded.
  */
 
-import React, { useState } from 'react';
-import { ChevronRight, TrendingUp, TrendingDown, Info, Globe, ExternalLink } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronRight, TrendingUp, TrendingDown, Info, Globe } from 'lucide-react';
+import { confidenceLevel } from '../../lib/runInfo';
 import type {
   WorldModelTreeType,
   MacroCategory,
@@ -154,10 +156,23 @@ function buildInsight(
 
 // ── Sub-components ───────────────────────────────────────────────────────────
 
-/** Inline detail card shown when an item is hovered */
-function TooltipCard({ item }: { item: ChartItem }) {
-  return (
-    <div className="bg-white border border-warm-border rounded-xl px-4 py-3 shadow-md flex gap-5 flex-wrap text-[11px]">
+/** Details of the hovered row. It floats over the page: placed inside it, every hover pushed the page down and back. */
+function TooltipCard({ item, row }: { item: ChartItem; row: DOMRect }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    const below = row.bottom + 6;
+    // not over the chat box under the page
+    const floor = document.querySelector('.v-sheet')?.getBoundingClientRect().bottom ?? window.innerHeight - 8;
+    setPos({
+      left: Math.max(8, Math.min(row.left + 124, window.innerWidth - box.width - 8)),
+      top: below + box.height > floor ? Math.max(8, row.top - box.height - 6) : below,
+    });
+  }, [row, item]);
+  return createPortal(
+    <div ref={ref} role="tooltip" data-testid="driver-details" style={{ position: 'fixed', zIndex: 80, pointerEvents: 'none', maxWidth: 'calc(100vw - 16px)', left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' }} className="v-fade-in bg-white border border-warm-border rounded-xl px-4 py-3 shadow-md flex gap-5 flex-wrap text-[11px]">
       <div>
         <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Label</div>
         <div className="font-bold text-warm-text max-w-[180px] truncate">{item.label}</div>
@@ -190,29 +205,17 @@ function TooltipCard({ item }: { item: ChartItem }) {
           <div className="text-[11.5px] font-semibold  text-warm-muted mb-0.5">Source</div>
           <div className="flex items-center gap-1 text-blue-600 font-medium">
             <Globe className="h-3 w-3" />
-            {item.provenance.source_url ? (
-              <a
-                href={item.provenance.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:underline flex items-center gap-0.5"
-                onClick={e => e.stopPropagation()}
-              >
-                {item.provenance.source_name || 'Web'}
-                <ExternalLink className="h-2 w-2" />
-              </a>
-            ) : (
-              <span>{item.provenance.source_name || item.provenance.source_type}</span>
-            )}
-            {item.provenance.confidence != null && (
-              <span className="text-[9px] text-warm-muted tabular-nums">
-                ({(item.provenance.confidence * 100).toFixed(0)}%)
+            <span>{item.provenance.source_name || item.provenance.source_type || 'Web'}</span>
+            {confidenceLevel(item.provenance.confidence) && (
+              <span className={`text-[11.5px] font-normal ${confidenceLevel(item.provenance.confidence) === 'Low' ? 'text-warn' : 'text-warm-muted'}`}>
+                · {confidenceLevel(item.provenance.confidence)} confidence
               </span>
             )}
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -228,7 +231,7 @@ function BarRow({
   maxAbs: number;
   onClick: () => void;
   isHovered: boolean;
-  onHover: (on: boolean) => void;
+  onHover: (row: HTMLElement | null) => void;
 }) {
   const barPct = maxAbs > 0 ? (Math.abs(item.egrPct) / maxAbs) * 100 : 0;
   const canDrill = item.childCount > 0;
@@ -239,9 +242,9 @@ function BarRow({
       tabIndex={canDrill ? 0 : undefined}
       onKeyDown={canDrill ? (e) => e.key === 'Enter' && onClick() : undefined}
       onClick={canDrill ? onClick : undefined}
-      onMouseEnter={() => onHover(true)}
-      onMouseLeave={() => onHover(false)}
-      className={`flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-all ${
+      onMouseEnter={e => onHover(e.currentTarget)}
+      onMouseLeave={() => onHover(null)}
+      className={`flex items-center gap-3 py-2.5 px-3 rounded-lg border transition-colors ${
         canDrill ? 'cursor-pointer' : 'cursor-default'
       } ${
         isHovered && canDrill
@@ -315,7 +318,20 @@ export default function WorldModelContributionChart({ tree }: Props) {
    * path = [i, j] → data points inside macro i, category j
    */
   const [path, setPath] = useState<number[]>([]);
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<{ idx: number; row: DOMRect } | null>(null);
+  const hoveredIdx = hovered?.idx ?? null;
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Crossing the gap between two rows does not count as leaving
+  const hover = (idx: number, row: HTMLElement | null) => {
+    clearTimeout(leaving.current);
+    if (row) setHovered({ idx, row: row.getBoundingClientRect() });
+    else leaving.current = setTimeout(() => setHovered(null), 90);
+  };
+  useEffect(() => {
+    const close = () => setHovered(null);   // the row moves away from under the card
+    window.addEventListener('scroll', close, true);
+    return () => { window.removeEventListener('scroll', close, true); clearTimeout(leaving.current); };
+  }, []);
 
   const schema = tree.hierarchy_schema;
   const macroField =
@@ -358,7 +374,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
 
   const navigateTo = (newPath: number[]) => {
     setPath(newPath);
-    setHoveredIdx(null);
+    setHovered(null);
   };
 
   // ── Formula chips (root level only) ─────────────────────────────────────
@@ -479,7 +495,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
               item={item}
               maxAbs={maxAbs}
               isHovered={hoveredIdx === idx}
-              onHover={(on) => setHoveredIdx(on ? idx : null)}
+              onHover={row => hover(idx, row)}
               onClick={() => {
                 if (path.length === 0) navigateTo([idx]);
                 else if (path.length === 1) navigateTo([path[0], idx]);
@@ -513,9 +529,7 @@ export default function WorldModelContributionChart({ tree }: Props) {
       </div>
 
       {/* ── Tooltip detail card ───────────────────────────────────────────────── */}
-      {hoveredIdx !== null && items[hoveredIdx] && (
-        <TooltipCard item={items[hoveredIdx]} />
-      )}
+      {hovered && items[hovered.idx] && <TooltipCard item={items[hovered.idx]} row={hovered.row} />}
 
       {/* ── Top growth drivers quick list (root level only) ───────────────────── */}
       {path.length === 0 && tree.relationships.top_growth_drivers.length > 0 && (

@@ -29,6 +29,13 @@ export interface Message {
     actionType: string;
   };
   isTyping?: boolean;
+  id?: string;
+  /** A message without an answer yet, or one whose answer did not arrive. Answered messages have none. */
+  status?: 'pending' | 'failed' | 'interrupted';
+  statusNote?: string;
+  /** What was sent along with the text, so it can be sent again. */
+  retryText?: string;
+  request?: { silent?: boolean; optimizationSettings?: import('./api').OptimizationSettings; datasetAction?: import('./api').DatasetAction };
 }
 
 export interface SetupState {
@@ -152,6 +159,13 @@ export interface GlobalState {
   /** Per-batch scenario comparison, persisted to localStorage */
   perBatchScenarioCompare: Record<string, import('./api').ScenarioCompareResponse>;
   worldModels: import('./api').WorldModel[];
+  /** Scenarios stored on the server for a workspace; null until they have been read */
+  stored: { batchId: string; optimization: import('./api').StoredOptimizationScenario[]; forecast: import('./api').StoredForecastScenario[] } | null;
+  /** The newest records uploaded or committed for a workspace, as the server has them */
+  records: { batchId: string; fileName: string; rows: Record<string, unknown>[] } | null;
+  syncing: boolean;
+  /** Set when the workspace in the link no longer exists (or is not this account's) */
+  missingBatchId: string | null;
   addWorldModel: (wm: import('./api').WorldModel) => void;
   selectedProvenanceMetric: string | null;
   setSelectedProvenanceMetric: (metric: string | null) => void;
@@ -208,6 +222,10 @@ export interface GlobalState {
   setActiveBatch: (id: string) => void;
   setModel: (model: ModelType) => void;
   addMessage: (msg: Message) => void;
+  /** Add to the conversation of a given workspace, open or not. */
+  addMessageTo: (batchId: string, msg: Message) => void;
+  removeMessage: (batchId: string, id: string) => void;
+  setMessageStatus: (batchId: string, id: string, status: Message['status'], statusNote?: string) => void;
   toggleSegment: (segment: string) => void;
   toggleParameter: (param: string) => void;
   setFocalPoint: (val: string) => void;
@@ -233,7 +251,8 @@ export interface GlobalState {
   fetchBatchesFromApi?: () => Promise<void>;
   createBatchApi?: (name: string) => Promise<string>;
   switchBatchApi?: (id: string) => Promise<void>;
-  deleteBatchApi?: (id: string) => Promise<void>;
+  /** Resolves to false when the server could not delete it (it is then only removed from this list). */
+  deleteBatchApi?: (id: string) => Promise<boolean>;
   syncBackendState?: () => Promise<void>;
 
   /** End-to-end pipeline: Forecast → IPS Optimisation → World Model */

@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, Lock, X } from 'lucide-react';
+import { ExternalLink, Lock, MessageSquare, Table2, X } from 'lucide-react';
+import { useGo } from '../../lib/links';
+import { AskButton } from './AskButton';
+import { periodLabel } from '../../lib/periods';
+import { useStore } from '../../store/useStore';
 import type { WorldModel, WorldModelTreeType, MacroCategory, TreeCategory, DataPoint } from '../../types/api';
 import DraggableCanvas, { type CanvasNode } from './DraggableCanvas';
 import { fmtNum, fmtDelta, pctNum, fmtPct, STRATEGY_NAME } from './format';
@@ -88,8 +92,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] {
 
 /* ───────────────────────── KPI row ───────────────────────── */
 
-/** rebuilt = the scenario was not in memory, so the page rebuilt it from the table (no solver details) */
-export function ResultsKpis({ wm, rebuilt = false }: { wm: WorldModel; rebuilt?: boolean }) {
+export function ResultsKpis({ wm }: { wm: WorldModel }) {
   const tree = wm.world_model_tree!;
   const c = cellCounts(tree);
   const target = pctNum(tree.target_egr_pct ?? wm.egr_target_percentage);
@@ -109,27 +112,18 @@ export function ResultsKpis({ wm, rebuilt = false }: { wm: WorldModel; rebuilt?:
       </div>
       <div className="v-kpi" style={{ animationDelay: '120ms' }}>
         <div className="k">Goal</div>
-        {rebuilt ? (
-          <>
-            <div className="v">{fmtPct(target, 1)}</div>
-            <div className="s">Target set for this workspace</div>
-          </>
-        ) : (
-          <>
-            <div className={`v ${wm.status === 'converged' ? 'ok' : ''}`}>{fmtPct(achieved, 2)}</div>
-            <div className="s">
-              Target {fmtPct(target, 1)} · {wm.status === 'converged' ? `reached in ${wm.optimization_result?.iterations ?? '—'} steps` : 'not fully reached'}
-            </div>
-          </>
-        )}
+        <div className={`v ${wm.status === 'converged' ? 'ok' : ''}`}>{fmtPct(achieved, 2)}</div>
+        <div className="s">
+          Target {fmtPct(target, 1)} · {wm.status === 'converged' ? `reached in ${wm.optimization_result?.iterations ?? '—'} steps` : 'not fully reached'}
+        </div>
       </div>
       <div className="v-kpi" style={{ animationDelay: '180ms' }}>
         <div className="k">Cells</div>
         <div className="cnt" aria-hidden="true">
-          <i style={{ width: seg(c.up), background: 'var(--blue)' }} />
-          <i style={{ width: seg(c.down), background: '#E07B39' }} />
-          <i style={{ width: seg(c.fixed), background: '#9AA6C2' }} />
-          <i style={{ width: seg(c.same), background: 'var(--line)' }} />
+          <i className="v-grow-x v-bar-move" style={{ width: seg(c.up), background: 'var(--blue)' }} />
+          <i className="v-grow-x v-bar-move" style={{ width: seg(c.down), background: '#E07B39' }} />
+          <i className="v-grow-x v-bar-move" style={{ width: seg(c.fixed), background: '#9AA6C2' }} />
+          <i className="v-grow-x v-bar-move" style={{ width: seg(c.same), background: 'var(--line)' }} />
         </div>
         <div className="s">{c.up} higher · {c.down} lower · {c.fixed} fixed{c.same ? ` · ${c.same} same` : ''}</div>
       </div>
@@ -152,7 +146,8 @@ export function Breakdown({ rows, onOpen, selectedId }: { rows: ResultRow[]; onO
         <div key={g}>
           {groups.length > 1 && <div className="px-4 pt-3 pb-1 v-label">{g}</div>}
           {rows.filter(r => r.group === g).map(r => {
-            const w = (Math.abs(r.delta) / max) * 50;
+            // the longest bar stops short of the edge so its label still fits
+            const w = (Math.abs(r.delta) / max) * 30;
             const pos = r.delta >= 0;
             return (
               <button
@@ -169,7 +164,7 @@ export function Breakdown({ rows, onOpen, selectedId }: { rows: ResultRow[]; onO
                 <span className="relative h-5" title={`${fmtDelta(r.delta)} (${fmtPct(r.changePct)})`}>
                   <span className="absolute left-1/2 top-0 bottom-0 w-px bg-line" />
                   <span
-                    className="absolute top-1 bottom-1 rounded-[3px]"
+                    className={`absolute top-1 bottom-1 rounded-[3px] v-grow-x v-bar-move ${pos ? '' : 'neg'}`}
                     style={{ left: pos ? '50%' : `${50 - w}%`, width: `${Math.max(w, r.delta ? 0.8 : 0)}%`, background: pos ? 'var(--blue)' : '#E07B39' }}
                   />
                   <span className={`absolute top-0 text-[11.5px] tabular-nums font-semibold ${pos ? 'text-btn' : 'text-[#B8561F]'}`}
@@ -249,13 +244,13 @@ export function Waterfall({ tree, rows, onOpen }: { tree: WorldModelTreeType; ro
                   onMouseMove={e => setTip({ x: e.clientX, y: e.clientY, text: `${b.label}: ${b.kind === 'total' ? fmtNum(b.value) : fmtDelta(b.value)}` })}
                   onMouseLeave={() => setTip(null)}
                 >
-                  <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(2, bot - top)} rx={3} fill={fill} opacity={b.kind === 'total' ? 1 : 0.9} />
+                  <rect className={`v-grow-y ${b.kind === 'down' ? 'down' : ''}`} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }} x={cx - bw / 2} y={top} width={bw} height={Math.max(2, bot - top)} rx={3} fill={fill} opacity={b.kind === 'total' ? 1 : 0.9} />
                   {next && <line x1={cx + bw / 2} x2={cx + slot - bw / 2} y1={y(b.y1)} y2={y(b.y1)} stroke="#9AA6C2" strokeDasharray="3 3" />}
                   <text x={cx} y={top - 5} textAnchor="middle" fontSize="11" fontWeight={600} fill={b.kind === 'down' ? '#B8561F' : '#0D1640'}>
                     {b.kind === 'total' ? fmtNum(b.value) : fmtDelta(b.value)}
                   </text>
                   <text x={cx} y={H - padB + 16} textAnchor="middle" fontSize="11" fill="#4A5677">
-                    <title>{b.label}</title>{lbl}
+                    {lbl}
                   </text>
                 </g>
               );
@@ -341,7 +336,7 @@ export function TreeCanvas({ tree, layoutKey, rows, onOpen, selectedId, height =
       selectedId={selectedId}
       height={height}
       label="Where the change comes from"
-      onOpen={n => { if (n.kind === 'macro') toggle(n.id); else if (n.row) onOpen(n.row); }}
+      onOpen={n => { if (n.kind === 'macro') { toggle(n.id); return 'stay'; } if (!n.row) return 'stay'; onOpen(n.row); }}
       refitOn={[...collapsed].sort().join(',')}
       renderNode={(n, { selected }) => {
         const pos = n.delta >= 0;
@@ -394,8 +389,8 @@ export function PeriodBars({ points, height = 150 }: { points: DataPoint[]; heig
             const h1 = ((H - padB - padT) * d.original) / max, h2 = ((H - padB - padT) * d.final) / max;
             return (
               <g key={d.period}>
-                <rect x={cx - bw - 1} y={H - padB - h1} width={bw} height={h1} rx={2} fill="#9AA6C2"><title>{`${d.period} plan ${fmtNum(d.original)}`}</title></rect>
-                <rect x={cx + 1} y={H - padB - h2} width={bw} height={h2} rx={2} fill="#1076E1"><title>{`${d.period} scenario ${fmtNum(d.final)}`}</title></rect>
+                <rect className="v-grow-y" data-tip={`${d.period} plan ${fmtNum(d.original)}`} x={cx - bw - 1} y={H - padB - h1} width={bw} height={h1} rx={2} fill="#9AA6C2" />
+                <rect className="v-grow-y" data-tip={`${d.period} scenario ${fmtNum(d.final)}`} x={cx + 1} y={H - padB - h2} width={bw} height={h2} rx={2} fill="#1076E1" />
                 <text x={cx} y={H - 6} fontSize="10.5" textAnchor="middle" fill="#6F7A97">{d.period.length > 9 ? d.period.slice(-7) : d.period}</text>
               </g>
             );
@@ -406,14 +401,17 @@ export function PeriodBars({ points, height = 150 }: { points: DataPoint[]; heig
   );
 }
 
-export function RowInspector({ row, onClose }: { row: ResultRow; onClose: () => void }) {
+export function RowInspector({ row, onClose, closing = false }: { row: ResultRow; onClose: () => void; closing?: boolean }) {
+  const go = useGo();
+  const question = row.fixed ? `Why is ${row.label} locked, and what would change if I unlocked it?` : `Why does ${row.label} change by ${fmtPct(row.changePct)}?`;
+  const inTable = useStore(s => !!s.datasetDesign?.dimensions.some(d => d.name === row.label));
   return (
-    <aside className="w-[360px] max-w-full shrink-0 border-l border-line bg-white flex flex-col min-h-0" aria-label="Row details" data-testid="row-inspector">
+    <aside className={`v-insp ${closing ? 'closing' : ''} w-[360px] max-w-full shrink-0 border-l border-line bg-white flex flex-col min-h-0`} aria-label="Row details" data-testid={closing ? undefined : 'row-inspector'}>
       <div className="h-[50px] shrink-0 flex items-center gap-2 pl-4 pr-2 border-b border-line2">
         <b className="flex-1 truncate text-[14px]">{row.label}</b>
         <button className="v-ib sm" onClick={onClose} aria-label="Close details"><X /></button>
       </div>
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 flex flex-col gap-4">
+      <div key={row.id} className="v-fade-in flex-1 overflow-y-auto custom-scrollbar p-4 flex flex-col gap-4">
         <div className="grid grid-cols-3 gap-2">
           <div><div className="v-label">Plan</div><div className="text-[15px] font-semibold tabular-nums">{fmtNum(row.original)}</div></div>
           <div><div className="v-label">Result</div><div className="text-[15px] font-semibold tabular-nums text-btn">{fmtNum(row.final)}</div></div>
@@ -421,7 +419,11 @@ export function RowInspector({ row, onClose }: { row: ResultRow; onClose: () => 
         </div>
         <div className="text-[12.5px] text-ink-muted">
           {row.group !== row.label && <>In <b className="text-ink">{row.group}</b> · </>}
-          contributes {fmtPct(row.contribution, 2)} of the growth{row.fixed ? ' · held fixed' : ''}
+          adds {fmtPct(row.contribution, 2)} to the total{row.fixed ? ' · locked, so it did not change' : ''}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {inTable && <button className="v-btn sec sm" onClick={() => go('table', { row: row.label })} data-testid="row-in-table"><Table2 />Show in the table</button>}
+          <AskButton className="v-btn ghost sm" icon={<MessageSquare />} message={question} title={`Asks: ${question}`} testId="row-ask">Ask about it</AskButton>
         </div>
         {row.points.length > 0 && (
           <>
@@ -438,7 +440,7 @@ export function RowInspector({ row, onClose }: { row: ResultRow; onClose: () => 
                     <tr key={i} className="border-t border-line2">
                       <td className="py-1.5 pr-2">
                         <span className="flex items-center gap-1">
-                          {p.column?.replace(/_/g, ' ') || p.label}
+                          {p.column ? periodLabel(p.column) : p.label}
                           {p.status === 'fixed' && <Lock className="h-3 w-3 text-faint" />}
                           {p.provenance?.source_url && (
                             <a href={p.provenance.source_url} target="_blank" rel="noreferrer" title={p.provenance.source_name || p.provenance.source_url} className="text-btn"><ExternalLink className="h-3 w-3" /></a>

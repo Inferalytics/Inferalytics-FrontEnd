@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { WorldModel } from '../../types/api';
+import { bestScenario, scenarioLabel } from '../../lib/scenarioRules';
 
 // ── Strategy metadata ─────────────────────────────────────────────────────────
 interface StrategyMeta {
@@ -90,7 +91,7 @@ function ChartTip({ active, payload, label }: any) {
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: p.color }} />
           <span className="text-warm-muted">{p.name}:</span>
           <span className="font-bold" style={{ color: p.color }}>
-            {typeof p.value === 'number' ? `${p.value.toFixed(4)}%` : p.value}
+            {p.dataKey === 'iterations' ? Number(p.value).toLocaleString('en-US') : typeof p.value === 'number' ? `${p.value.toFixed(2)}%` : p.value}
           </span>
         </div>
       ))}
@@ -119,16 +120,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
     );
   }
 
-  // Best scenario = most converged + highest EGR achieved (closest to target)
-  const best = sorted.reduce((acc, wm) => {
-    const achieved = parseP(wm.optimization_result.final_egr_percentage);
-    const target   = parseP(wm.egr_target_percentage);
-    const delta    = Math.abs(achieved - target);
-    const accDelta = Math.abs(parseP(acc.optimization_result.final_egr_percentage) - parseP(acc.egr_target_percentage));
-    if (!acc.optimization_result.converged && wm.optimization_result.converged) return wm;
-    if (acc.optimization_result.converged && !wm.optimization_result.converged) return acc;
-    return delta < accDelta ? wm : acc;
-  });
+  const best = bestScenario(sorted) ?? sorted[0];
 
   // Latest scenario may have a comparison object
   const latestComparison = sorted.at(-1)?.comparison ?? null;
@@ -136,7 +128,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
   // Bar chart data: EGR achieved per scenario
   const barData = sorted.map((wm, i) => ({
     name:     `S${wm.scenario_number}`,
-    label:    wm.scenario_label || `Scenario ${wm.scenario_number}`,
+    label:    scenarioLabel(wm),
     achieved: parseP(wm.optimization_result.final_egr_percentage),
     target:   parseP(wm.egr_target_percentage),
     color:    SCENARIO_COLORS[i % SCENARIO_COLORS.length],
@@ -145,7 +137,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
   // Radar chart data: compare key dimensions
   const radarData = [
     {
-      metric: 'EGR Accuracy',
+      metric: 'Accuracy',
       ...Object.fromEntries(sorted.map((wm, i) => {
         const achieved = parseP(wm.optimization_result.final_egr_percentage);
         const target   = parseP(wm.egr_target_percentage);
@@ -205,18 +197,13 @@ export default function WorldModelCompareView({ worldModels }: Props) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[13px] font-bold text-warm-text">
             {React.createElement(getStrategy(best).Icon, { className: 'h-4 w-4 shrink-0', style: { color: getStrategy(best).color } })}
-            Best Scenario: S{best.scenario_number} · {getStrategy(best).label}
+            Best result: S{best.scenario_number} · {getStrategy(best).label}
           </div>
           <div className="text-[11px] text-warm-muted mt-0.5">
             Achieved {best.optimization_result.final_egr_percentage} (target {best.egr_target_percentage}) · {best.optimization_result.iterations} iterations ·{' '}
             {best.optimization_result.converged ? '✓ Converged' : '⚠ Not converged'}
           </div>
         </div>
-        {latestComparison?.recommendation && (
-          <div className="shrink-0 max-w-xs text-[10px] text-warm-muted leading-relaxed text-right hidden xl:block">
-            {latestComparison.recommendation}
-          </div>
-        )}
       </div>
 
       {/* ── Scenario cards ─────────────────────────────────────────────────── */}
@@ -306,8 +293,8 @@ export default function WorldModelCompareView({ worldModels }: Props) {
 
         {/* EGR achieved bar */}
         <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-[12px] p-4">
-          <div className="text-[12px] font-bold text-warm-text mb-1">EGR Achieved</div>
-          <div className="text-[10px] text-warm-muted mb-4">Final EGR % per scenario</div>
+          <div className="text-[12px] font-bold text-warm-text mb-1">Growth reached</div>
+          <div className="text-[10px] text-warm-muted mb-4">For each scenario</div>
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={barData} margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" vertical={false} />
@@ -327,7 +314,7 @@ export default function WorldModelCompareView({ worldModels }: Props) {
         {/* Iteration speed bar */}
         <div className="md:col-span-1 bg-white border border-warm-border/40 rounded-[12px] p-4">
           <div className="text-[12px] font-bold text-warm-text mb-1">Convergence Speed</div>
-          <div className="text-[10px] text-warm-muted mb-4">Iterations to converge (lower = faster)</div>
+          <div className="text-[10px] text-warm-muted mb-4">Steps to reach the goal (fewer is faster)</div>
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={iterData} margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" vertical={false} />
@@ -386,8 +373,8 @@ export default function WorldModelCompareView({ worldModels }: Props) {
             <tbody>
               {[
                 { label: 'Strategy',        getValue: (wm: WorldModel) => getStrategy(wm).label },
-                { label: 'Target EGR',      getValue: (wm: WorldModel) => wm.egr_target_percentage },
-                { label: 'Achieved EGR',    getValue: (wm: WorldModel) => wm.optimization_result.final_egr_percentage },
+                { label: 'Target growth',     getValue: (wm: WorldModel) => wm.egr_target_percentage },
+                { label: 'Growth reached',   getValue: (wm: WorldModel) => wm.optimization_result.final_egr_percentage },
                 { label: 'Status',          getValue: (wm: WorldModel) => wm.optimization_result.converged ? '✓ Converged' : '⚠ Pending' },
                 { label: 'Iterations',      getValue: (wm: WorldModel) => String(wm.optimization_result.iterations) },
                 { label: 'Precision Error', getValue: (wm: WorldModel) => wm.optimization_result.convergence_error != null ? wm.optimization_result.convergence_error.toExponential(2) : '—' },
@@ -468,8 +455,8 @@ export default function WorldModelCompareView({ worldModels }: Props) {
           style={{ borderColor: `${getStrategy(best).color}30`, backgroundColor: `${getStrategy(best).color}06` }}>
           <TrendingUp className="h-5 w-5 shrink-0 mt-0.5" style={{ color: getStrategy(best).color }} />
           <div>
-            <div className="text-[11px] font-bold text-warm-text mb-1">AI Recommendation</div>
-            <p className="text-[11px] text-warm-muted leading-relaxed">{latestComparison.recommendation}</p>
+            <div className="text-[11px] font-bold text-warm-text mb-1">Why</div>
+            <p className="text-[11px] text-warm-muted leading-relaxed">{latestComparison.recommendation.replace(/\(Scenario \d+\s*[-—–:]\s*/g, '(')}</p>
           </div>
         </div>
       )}

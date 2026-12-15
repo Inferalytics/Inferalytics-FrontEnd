@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient.ts';
+import { pendingSwitchTo, serverIsOn, setSwitcher, trackSwitch, wantBatch } from './serverBatch.ts';
 import { streamAgentChat, type AgentStreamHandlers } from './agentStream.ts';
 import type {
   ScenariosListResponse,
@@ -24,7 +25,7 @@ import type {
   ForecastResponse,
   GetForecastResponse,
   ForecastScenariosResponse,
-  ScenarioCompareResponse,
+  OptimizationCompareResponse,
   AgentRequest,
   AgentResponse,
   DatasetDesign,
@@ -75,9 +76,18 @@ export const api = {
     return res.data;
   },
 
-  switchBatch: async (batchId: string) => {
+  switchBatch: (batchId: string) => trackSwitch(batchId, async () => {
     const res = await axiosClient.post<SwitchBatchResponse>('/batching/switch', { batch_id: batchId });
     return res.data;
+  }),
+
+  /** Make sure the server is on this workspace; does nothing when it already is. */
+  ensureBatch: async (batchId: string) => {
+    wantBatch(batchId);
+    if (serverIsOn(batchId)) return;
+    const running = pendingSwitchTo(batchId);
+    if (running) { await running; if (serverIsOn(batchId)) return; }
+    await api.switchBatch(batchId);
   },
 
   deleteBatch: async (batchId: string) => {
@@ -113,7 +123,7 @@ export const api = {
    */
   uploadFile: async (file: File, batchId?: string | null) => {
     if (batchId) {
-      try { await axiosClient.post('/batching/switch', { batch_id: batchId }); } catch { /* upload anyway */ }
+      try { await api.switchBatch(batchId); } catch { /* upload anyway */ }
     }
     if (file.name.toLowerCase().endsWith('.json')) {
       const text = await file.text();
@@ -241,8 +251,9 @@ export const api = {
     return res.data;
   },
 
-  getScenarioCompare: async () => {
-    const res = await axiosClient.get<ScenarioCompareResponse>('/optimization/scenarios/compare');
+  /** Two optimisation scenarios side by side, by scenario number (works for any session's scenarios). */
+  compareScenarios: async (a: number, b: number) => {
+    const res = await axiosClient.get<OptimizationCompareResponse>('/optimization/scenarios/compare', { params: { a, b } });
     return res.data;
   },
 
@@ -283,5 +294,7 @@ export const api = {
     return res.data;
   },
 };
+
+setSwitcher(id => api.ensureBatch(id));
 
 export default api;

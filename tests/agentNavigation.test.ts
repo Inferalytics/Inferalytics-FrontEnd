@@ -15,15 +15,16 @@ test('detectFlow classifies flows correctly', () => {
   assert.equal(detectFlow(['run_forecast']), 'A');
   assert.equal(detectFlow(['compare_forecast_scenarios']), 'A');
   assert.equal(detectFlow(['run_optimization']), 'B');
-  assert.equal(detectFlow(['collect_web_data']), 'B');
+  // collecting data is a step on the way, not a finished model
+  assert.equal(detectFlow(['collect_web_data']), 'none');
   assert.equal(detectFlow(['update_world_model_entry']), 'B');
   assert.equal(detectFlow(['collect_web_data', 'run_scenario']), 'B');
   assert.equal(detectFlow(['unknown_tool']), 'none');
   assert.equal(detectFlow([]), 'none');
 });
 
-test('getRouteForTools routes new web tools to world model', () => {
-  assert.equal(getRouteForTools(['collect_web_data']), '/dashboard/world-model');
+test('getRouteForTools only opens results once a model was touched', () => {
+  assert.equal(getRouteForTools(['collect_web_data']), null);
   assert.equal(getRouteForTools(['update_world_model_entry']), '/dashboard/world-model');
   assert.equal(getRouteForTools(['collect_web_data', 'run_optimization']), '/dashboard/world-model');
 });
@@ -55,12 +56,15 @@ test('isFullScenarioRequest detects scenario and typo triggers', () => {
   assert.equal(isFullScenarioRequest('run pipline'), true);
   assert.equal(isFullScenarioRequest('run forecast for 15% growth'), true);
   assert.equal(isFullScenarioRequest('hello how are you'), false);
+  assert.equal(isFullScenarioRequest('Run all three forecast scenarios for 2025'), false);
+  assert.equal(isFullScenarioRequest('run conservative and base forecasts, then compare the scenarios'), false);
 });
 
 test('hasExplicitPipelineParams detects period and growth params', () => {
   assert.equal(hasExplicitPipelineParams('Forecast Q1_2025'), true);
   assert.equal(hasExplicitPipelineParams('Optimize for 15% growth'), true);
   assert.equal(hasExplicitPipelineParams('egr 20'), true);
+  assert.equal(hasExplicitPipelineParams('run a full scenario for FY2026'), true);
   assert.equal(hasExplicitPipelineParams('Just run the pipeline'), false);
 });
 

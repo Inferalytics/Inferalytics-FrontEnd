@@ -7,6 +7,10 @@ interface DataSourceModalProps {
   onNo: () => void;
   /** Set when an approved dataset design is waiting for real values: adds "Continue with the estimates". */
   onEstimates?: () => void;
+  /** How many values of the design are still estimates */
+  estimated?: number;
+  /** Set when the question was reopened by the user, so it can be closed without choosing */
+  onClose?: () => void;
 }
 
 /**
@@ -14,7 +18,7 @@ interface DataSourceModalProps {
  * so the backdrop does not close it. Rendered into <body> so the chat panel's
  * transform does not trap it inside the panel.
  */
-export default function DataSourceModal({ onYes, onNo, onEstimates }: DataSourceModalProps) {
+export default function DataSourceModal({ onYes, onNo, onEstimates, estimated = 0, onClose }: DataSourceModalProps) {
   const designMode = Boolean(onEstimates);
 
   const options = [
@@ -26,12 +30,12 @@ export default function DataSourceModal({ onYes, onNo, onEstimates }: DataSource
     {
       key: 'web', onClick: onNo, Icon: Globe, primary: false,
       title: designMode ? 'Look up values on the web' : 'Use the web benchmarks only',
-      desc: designMode ? 'Fills the latest finished period where a value is found. A rough reference.' : 'Build from the collected industry data. No upload needed.',
+      desc: designMode ? 'Searches for the latest finished period. Takes a few minutes; you check each value before it is used.' : 'Build from the collected industry data. No upload needed.',
     },
     ...(onEstimates ? [{
       key: 'est', onClick: onEstimates, Icon: PencilRuler, primary: false,
-      title: 'Continue with the estimates',
-      desc: 'Results are labelled as based on estimates',
+      title: estimated ? 'Continue with the estimates' : 'Continue with these values',
+      desc: estimated ? 'Results are labelled as based on estimates' : 'Build the model from the values in your table',
     }] : []),
   ];
 
@@ -42,11 +46,13 @@ export default function DataSourceModal({ onYes, onNo, onEstimates }: DataSource
           <div className="w-10 h-10 rounded-lg bg-tint text-btn grid place-items-center shrink-0"><Upload className="h-5 w-5" /></div>
           <div>
             <h2 id="ds-title" className="text-[16px] font-semibold text-ink leading-snug">
-              {designMode ? 'Where should the real values come from?' : 'Add your own data file?'}
+              {!designMode ? 'Add your own data file?' : estimated ? 'Where should the real values come from?' : 'Use the values in your table?'}
             </h2>
             <p className="text-[13px] text-ink-muted leading-relaxed mt-1">
               {designMode
-                ? 'The structure is approved. Replace the estimates with your own file or with web data, or build the model from the estimates as they are.'
+                ? estimated
+                  ? `The structure is approved and ${estimated} value${estimated === 1 ? ' is' : 's are'} still estimated. Replace them with your own file or with web data, or build the model as it is.`
+                  : 'The structure is approved and has no estimates. Build the model from it, or bring in other values first.'
                 : 'Web benchmarks are collected. Your own data, if you add it, is combined with them.'}
             </p>
           </div>
@@ -73,7 +79,9 @@ export default function DataSourceModal({ onYes, onNo, onEstimates }: DataSource
         </div>
 
         <div className="da !justify-center">
-          <span className="text-[12px] text-faint">Pick one to continue. The model is built after this step.</span>
+          {onClose
+            ? <button className="v-btn ghost sm" onClick={onClose} data-testid="ds-close">Not now</button>
+            : <span className="text-[12px] text-faint">Pick one to continue. The model is built after this step.</span>}
         </div>
       </div>
     </div>,

@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { serverReady } from './serverBatch.ts';
+import { serverCall } from '../lib/serverStatus.ts';
 
 const STORAGE_KEY = 'ips_api_key';
 
@@ -11,6 +13,13 @@ const axiosClient = axios.create({
 
 // A registered callback to fetch Clerk's JWT token dynamically from React context
 let getClerkToken: ((options?: { skipCache?: boolean }) => Promise<string | null>) | null = null;
+
+// Loading calls should be quick, so a slow one is worth telling the user about. Calculations may take their time.
+const send = axios.getAdapter(axiosClient.defaults.adapter);
+axiosClient.defaults.adapter = config => {
+  if (config.method !== 'get' && !config.url?.startsWith('/batching/')) return send(config);
+  return send(config).finally(serverCall());
+};
 
 export const setClerkTokenFetcher = (
   fetcher: (options?: { skipCache?: boolean }) => Promise<string | null>
@@ -38,8 +47,22 @@ export const getAuthToken = async (): Promise<string | null> => {
   }
 };
 
+/** fetch() for streams, with the same sign-in rules as axios: a refused key is renewed once. */
+export const authFetch = async (path: string, init: RequestInit = {}): Promise<Response> => {
+  const url = path.startsWith('http') ? path : `${String(axiosClient.defaults.baseURL ?? '').replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+  const send = (token: string | null) => fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  const res = await send(await getAuthToken());
+  if (res.status !== 401) return res;
+  clearStoredApiKey();
+  const fresh = await getAuthToken();
+  return fresh ? send(fresh) : res;
+};
+
 axiosClient.interceptors.request.use(
   async (config) => {
+    // These endpoints read the server's active workspace: make sure it is the one open in this tab
+    if (config.url?.startsWith('/optimization/')) await serverReady();
+
     // 1. Check for long-lived backend API key in localStorage (Mode 1 - Section 3 of frontend_auth.md)
     const storedApiKey = localStorage.getItem(STORAGE_KEY);
     if (storedApiKey) {
@@ -78,10 +101,15 @@ axiosClient.interceptors.response.use(
     ) {
       originalRequest._isRetry = true;
 
-      // If stored API key failed (invalid/deactivated), clear it
-      if (localStorage.getItem(STORAGE_KEY)) {
-        clearStoredApiKey();
+      // Clear the stored API key only if it is the one that was refused: a request that was already
+      // on its way must not throw away the newer key that replaced it
+      const usedKey = String(originalRequest.headers?.Authorization ?? '').replace(/^Bearer /, '');
+      const storedKey = localStorage.getItem(STORAGE_KEY);
+      if (storedKey && storedKey !== usedKey) {
+        originalRequest.headers.Authorization = `Bearer ${storedKey}`;
+        return axiosClient(originalRequest);
       }
+      if (storedKey) clearStoredApiKey();
 
       // Fetch fresh Clerk token (bypassing any cached state)
       if (getClerkToken) {

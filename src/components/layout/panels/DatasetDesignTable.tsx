@@ -1,9 +1,17 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
-import { CheckCircle2, Loader2, Lock, LockOpen, PencilLine, Table2 } from 'lucide-react';
+import { CheckCircle2, Loader2, Lock, LockOpen, PencilLine, Table2, Upload } from 'lucide-react';
 import api from '../../../api';
 import { useStore } from '../../../store/useStore';
+import WebValues from './WebValues';
+import { useWebLookup } from '../../../lib/webLookup';
+import { useUi } from '../../../store/useUi';
+import { chooseData } from '../../../lib/links';
+import { useWorkspaceProgress } from '../useWorkspaceProgress';
+import { useCellFlash } from '../../../lib/motion';
 import type { DatasetAction, DatasetDesign, DesignCellStatus } from '../../../types/api';
+import { confidenceLevel } from '../../../lib/runInfo';
 import {
   STATUS_CELL_CLASS, STATUS_SWATCH_BORDER,
   STATUS_LABEL,
@@ -49,12 +57,52 @@ export default function DatasetDesignTable({
 
   const groups = useMemo(() => groupDimensions(design), [design]);
   const counts = useMemo(() => countByStatus(design), [design]);
+  const { scenarioCount } = useWorkspaceProgress();
   const changed = useMemo(() => new Set(design.last_changed), [design.last_changed]);
   const isDraft = design.status === 'draft';
   const isEmpty = design.periods.length === 0 || design.dimensions.length === 0;
   const periodWord = design.granularity === 'yearly' ? 'year' : 'quarter';
 
+  // Cells whose value just changed flash once
+  const flatCells = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [dim, cells] of Object.entries(design.cells)) for (const [period, c] of Object.entries(cells ?? {})) if (c) out[`${dim}|${period}`] = c.value;
+    return out;
+  }, [design.cells]);
+  const flash = useCellFlash(flatCells, batchId);
+
+  // A link from another view (?row=Revenue) brings that row into view and marks it for a moment
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('row');
+  const [spot, setSpot] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    const dim = design.dimensions.find(d => d.name === wanted);
+    if (dim) {
+      requestAnimationFrame(() => {
+        setSpot(dim.id);
+        bodyRef.current?.querySelector(`[data-row="${CSS.escape(dim.id)}"]`)?.scrollIntoView({ block: 'center' });
+      });
+    }
+    setParams(p => { const n = new URLSearchParams(p); n.delete('row'); return n; }, { replace: true });
+  }, [wanted, design.dimensions, setParams]);
+  useEffect(() => {
+    if (!spot) return;
+    const t = setTimeout(() => setSpot(null), 2600);
+    return () => clearTimeout(t);
+  }, [spot]);
+
+  // "Approving…" shows from the click until the advisor's turn ends or the status flips
+  const busy = useUi(s => s.busy);
+  const [asked, setAsked] = useState<DatasetAction['type'] | null>(null);
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) { setWasBusy(busy); if (!busy) setAsked(null); }
+  const approving = isDraft && asked === 'approve' && busy;
+  const reopening = !isDraft && asked === 'reopen' && busy;
+
   const dispatchAction = (type: DatasetAction['type']) => {
+    setAsked(type);
     window.dispatchEvent(new CustomEvent<DatasetAction>(DATASET_ACTION_EVENT, { detail: { type } }));
   };
 
@@ -126,8 +174,37 @@ export default function DatasetDesignTable({
     if (e.key === 'Escape') cancelEdit();
   };
 
+  const webOpen = useWebLookup(s => s.lookup?.batchId === batchId);
+  const conflictHere = useUi(s => (s.fileConflict?.batchId === batchId ? s.fileConflict : null));
+  const setFileConflict = useUi(s => s.setFileConflict);
+  const takeFileValues = async () => {
+    if (!conflictHere) return;
+    setSaving(true);
+    try {
+      setDatasetDesign(await api.patchDatasetDesignCells(batchId, design.version, conflictHere.edits));
+      setFileConflict(null);
+      // the table is a draft again until it is approved with the new values
+      useStore.setState({ configureStep: null, pipelinePhase: 'design' });
+      triggerToast?.('The file\u2019s values are in the table. Approve it to continue.');
+    } catch (err) {
+      await handleSaveError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      <WebValues batchId={batchId} busy={busy || saving} />
+      {conflictHere && (
+        <div className="shrink-0 px-4 py-2.5 border-b border-[#F0D9B5] bg-[#FFFAF1] flex items-center gap-3 flex-wrap text-[13px]" role="status" data-testid="file-conflict">
+          <span className="flex-1 min-w-[220px] text-ink">
+            <b>{conflictHere.fileName}</b> has {conflictHere.edits.length === 1 ? 'a different value for 1 cell' : `different values for ${conflictHere.edits.length} cells`} you entered yourself. Yours were kept.
+          </span>
+          <button className="v-btn primary sm" onClick={() => void takeFileValues()} disabled={saving || busy} data-testid="use-file-values">Use the file{'\u2019'}s values</button>
+          <button className="v-btn ghost sm" onClick={() => setFileConflict(null)}>Keep mine</button>
+        </div>
+      )}
       {/* ── Design bar (the Configure bar takes its place while configuring) ── */}
       {!configuring && (
       <div className="shrink-0 px-4 py-2.5 border-b border-[#C9DCF7] bg-[#F8FAFD] flex items-center justify-between gap-3 flex-wrap">
@@ -139,27 +216,33 @@ export default function DatasetDesignTable({
           <span className="text-[11.5px] text-warm-muted truncate">
             {isDraft
               ? 'Describe changes in the chat or double-click a cell. Estimates are placeholders until real data is loaded.'
-              : 'Structure approved. Upload a file, use web data, or continue with the estimates.'}
+              : scenarioCount > 0 ? 'Structure approved. Set a new goal in the conversation, or bring in newer data.' : 'Structure approved. Next, choose where the values come from.'}
           </span>
         </div>
         {isDraft ? (
           <button
             onClick={() => dispatchAction('approve')}
-            disabled={isEmpty || saving}
+            disabled={isEmpty || saving || busy}
             title={isEmpty ? 'Add at least one row and one period first' : undefined}
             className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#0E6BD8] hover:bg-[#0B5FBF] text-white text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Approve structure
+            {approving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+            {approving ? 'Approving…' : 'Approve structure'}
           </button>
         ) : (
+          <div className="flex items-center gap-2 flex-wrap">
+          {!configuring && (
+            <button className={`v-btn sm ${scenarioCount > 0 ? 'sec' : 'primary'}`} onClick={chooseData} disabled={saving || busy || webOpen} title={webOpen ? 'Decide about the web values first' : undefined} data-testid="choose-data"><Upload />{scenarioCount > 0 ? 'Update data' : 'Choose data'}</button>
+          )}
           <button
             onClick={() => dispatchAction('reopen')}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DCE3F0] bg-white hover:bg-[#F8FAFD] text-warm-text text-[11px] font-semibold transition-all cursor-pointer shrink-0"
+            disabled={busy}
+            className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DCE3F0] bg-white hover:bg-[#F8FAFD] text-warm-text text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
           >
-            <PencilLine className="h-3.5 w-3.5 text-warm-muted" />
-            Edit structure
+            {reopening ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PencilLine className="h-3.5 w-3.5 text-warm-muted" />}
+            {reopening ? 'Opening…' : 'Edit structure'}
           </button>
+          </div>
         )}
       </div>
       )}
@@ -189,7 +272,7 @@ export default function DatasetDesignTable({
           </p>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-auto custom-scrollbar">
+        <div className="v-end flex-1 min-h-0 overflow-auto custom-scrollbar">
           <table className="w-full border-collapse text-[12px] tabular-nums">
             <thead className="sticky top-0 z-10">
               <tr className="bg-[#F8FAFD] border-b border-[#E9EEF6]">
@@ -212,7 +295,7 @@ export default function DatasetDesignTable({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={bodyRef}>
               {groups.map(({ group, dimensions }) => (
                 <React.Fragment key={group}>
                   <tr className="bg-[#F8FAFD]">
@@ -228,7 +311,7 @@ export default function DatasetDesignTable({
                     const isChanged = changed.has(dim.id);
                     const formula = formulaLabel(design, dim);
                     return (
-                      <tr key={dim.id} className={`border-b border-[#E9EEF6] ${isChanged ? 'bg-[#F8FAFD]' : ''}`}>
+                      <tr key={dim.id} data-row={dim.id} className={`border-b border-[#E9EEF6] ${isChanged ? 'bg-[#F8FAFD]' : ''} ${spot === dim.id ? 'v-spot' : ''}`}>
                         <td
                           className={`sticky left-0 z-[1] px-3 py-1.5 text-left ${
                             isChanged ? 'bg-[#F8FAFD] shadow-[inset_3px_0_0_#0E6BD8]' : 'bg-white'
@@ -274,7 +357,7 @@ export default function DatasetDesignTable({
                           const isEditing = editing?.dimension === dim.id && editing.period === p.key;
                           const editable = dim.kind === 'input' && !configuring;
                           const tip = cell
-                            ? [STATUS_LABEL[cell.status], cell.source_name, cell.source_url].filter(Boolean).join(' · ')
+                            ? [STATUS_LABEL[cell.status], cell.status === 'web' && confidenceLevel(cell.confidence) && `${confidenceLevel(cell.confidence)} confidence`, cell.source_name, cell.source_url].filter(Boolean).join(' · ')
                             : editable ? 'Double-click to enter a value' : dim.kind === 'derived' ? 'Calculated when its inputs have values' : 'Empty';
                           return (
                             <td
@@ -283,11 +366,12 @@ export default function DatasetDesignTable({
                               onDoubleClick={editable ? () => startEdit(dim.id, p.key, cell?.value) : undefined}
                               className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap ${
                                 cell ? STATUS_CELL_CLASS[cell.status] : 'text-[#C9C3BB]'
-                              } ${editable ? 'cursor-text' : ''}`}
+                              } ${editable ? 'cursor-text' : ''} ${flash(`${dim.id}|${p.key}`)}`}
                             >
                               {isEditing ? (
                                 <input
                                   autoFocus
+                                  onFocus={e => e.target.select()}
                                   value={editValue}
                                   onChange={e => setEditValue(e.target.value)}
                                   onKeyDown={handleKeyDown}
@@ -323,7 +407,7 @@ export default function DatasetDesignTable({
           ) : (
             <span className={`h-1.5 w-1.5 rounded-full inline-block ${isDraft ? 'bg-[#0E6BD8]' : 'bg-green-500'}`} />
           )}
-          {saving ? 'Saving…' : configuring ? 'Approved · data prepared' : isDraft ? 'Draft · nothing computed yet' : 'Approved · waiting for real data'}
+          {saving ? 'Saving…' : configuring ? 'Approved · data prepared' : isDraft ? 'Draft · nothing computed yet' : scenarioCount > 0 ? 'Approved · model built' : 'Approved · waiting for data'}
         </span>
         <span>
           {configuring && lockableLabels && lockableLabels.size > 0 && (

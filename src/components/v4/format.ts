@@ -1,13 +1,14 @@
 /** Number formatting shared by the v4 charts. */
 export function fmtNum(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || !isFinite(v)) return '—';
-  const a = Math.abs(v);
+  // cents first: the server sends 866.15 in one reply and 866.1485 in another
+  const a = Math.round(Math.abs(v) * 100) / 100;
   const sign = v < 0 ? '−' : '';
   if (a >= 1e12) return `${sign}${(a / 1e12).toFixed(digits)}T`;
   if (a >= 1e9) return `${sign}${(a / 1e9).toFixed(digits)}B`;
   if (a >= 1e6) return `${sign}${(a / 1e6).toFixed(digits)}M`;
   if (a >= 1e4) return `${sign}${(a / 1e3).toFixed(digits)}K`;
-  return `${sign}${a.toLocaleString('en-US', { maximumFractionDigits: a < 10 ? 2 : 0 })}`;
+  return `${sign}${a.toLocaleString('en-US', { maximumFractionDigits: a < 10 ? 2 : a < 1000 ? 1 : 0 })}`;
 }
 
 export function fmtDelta(v: number | null | undefined, digits = 1): string {

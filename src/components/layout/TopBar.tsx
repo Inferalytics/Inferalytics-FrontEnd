@@ -2,74 +2,25 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import {
-  ChevronDown, Check, Plus, Search, Trash2, MoreHorizontal, Cpu, SlidersHorizontal, Database,
+  ChevronDown, Check, Plus, Search, Trash2, MoreHorizontal, SlidersHorizontal, Database,
   LayoutGrid, LogOut, UserRound, RotateCcw, PanelLeft,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
-import api from '../../api';
-import type { ModelType, OptimizationEngineModel } from '../../types';
+import ModelMenu from './ModelMenu';
 import { Menu, Dialog } from '../v4/Menu';
-
-const DEFAULT_MODELS: { value: ModelType; label: string; desc: string }[] = [
-  { value: 'auto', label: 'Automatic (recommended)', desc: 'Forecasts use smoothing; goals use the optimiser' },
-  { value: 'Holt-Winters', label: 'Forecasting: Holt-Winters', desc: 'Continues trends and seasons' },
-  { value: 'Newton-Raphson', label: 'Optimising: Newton-Raphson', desc: 'Finds values that reach the goal exactly' },
-];
-
-const toModelType = (m: OptimizationEngineModel): ModelType =>
-  m.id === 'newton_raphson' || m.name.includes('Newton') ? 'Newton-Raphson'
-    : m.id === 'holt_winters' || m.name.includes('Holt') ? 'Holt-Winters'
-    : m.id === 'monte_carlo' || m.name.includes('Monte') ? 'Monte Carlo'
-    : 'auto';
-
-// The batch model endpoint accepts exactly: newton-raphson | holt-winters | auto-select
-const toModelId = (m: ModelType) =>
-  m === 'Newton-Raphson' ? 'newton-raphson' : m === 'Holt-Winters' ? 'holt-winters' : 'auto-select';
-const fromModelId = (id?: string | null): ModelType => {
-  const k = (id ?? '').replace(/_/g, '-');
-  return k === 'newton-raphson' ? 'Newton-Raphson' : k === 'holt-winters' ? 'Holt-Winters' : 'auto';
-};
+import { toast } from '../v4/Toast';
 
 export const RESET_CONVERSATION_EVENT = 'inferalytics:reset-conversation';
-/** detail: string, put into the chat box (the chat opens if it was hidden) */
-export const PREFILL_COMPOSER_EVENT = 'inferalytics:prefill-composer';
 
 export default function TopBar() {
   const navigate = useNavigate();
   const {
-    batches, activeBatchId, model, setModel, fetchBatchesFromApi, createBatchApi, switchBatchApi, deleteBatchApi,
+    batches, activeBatchId, fetchBatchesFromApi, createBatchApi, deleteBatchApi,
     leftSidebarOpen, setLeftSidebarOpen,
   } = useStore();
   const { isLoaded } = useUser();
 
   useEffect(() => { if (isLoaded) void fetchBatchesFromApi?.(); }, [isLoaded, fetchBatchesFromApi]);
-
-  // Engine: the selected method is stored per workspace on the backend
-  useEffect(() => {
-    if (!activeBatchId) return;
-    void (async () => {
-      try {
-        const res = await api.getBatchModel(activeBatchId);
-        if (res?.model_id) {
-          setModel(fromModelId(res.model_id));
-        }
-      } catch { /* backend keeps the default */ }
-    })();
-  }, [activeBatchId, setModel]);
-
-  const [models, setModels] = useState(DEFAULT_MODELS);
-  const loadModels = async () => {
-    try {
-      const res = await api.listModels();
-      const list = res?.data?.models ?? [];
-      if (list.length) {
-        const mapped = list.map(m => ({ value: toModelType(m), label: m.name.split('(')[0].trim(), desc: m.use_case || m.type || '' }));
-        const withAuto = mapped.some(m => m.value === 'auto') ? mapped : [DEFAULT_MODELS[0], ...mapped];
-        // only engines a workspace can be pinned to (see toModelId)
-        setModels(withAuto.filter((m, i, a) => m.value !== 'Monte Carlo' && a.findIndex(x => x.value === m.value) === i));
-      }
-    } catch { /* keep defaults */ }
-  };
 
   const active = batches.find(b => b.id === activeBatchId);
   const [query, setQuery] = useState('');
@@ -84,10 +35,8 @@ export default function TopBar() {
   const [busy, setBusy] = useState(false);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const openWorkspace = async (id: string) => {
-    if (switchBatchApi) await switchBatchApi(id);
-    navigate(`/dashboard/conversation?batch=${id}`);
-  };
+  // the address opens the workspace, so Back returns to the one before
+  const openWorkspace = (id: string) => navigate(`/dashboard/conversation?batch=${id}`);
 
   const createWorkspace = async () => {
     const name = newName.trim();
@@ -97,6 +46,9 @@ export default function TopBar() {
       const id = await createBatchApi(name);
       setCreating(false); setNewName(''); setWsOpen(false);
       navigate(`/dashboard/conversation?batch=${id}`);
+      toast(`Created “${name}”`);
+    } catch {
+      toast('Could not create the workspace. Please try again.', { tone: 'err' });
     } finally { setBusy(false); }
   };
 
@@ -104,9 +56,10 @@ export default function TopBar() {
     if (!toDelete || !deleteBatchApi) return;
     setBusy(true);
     try {
-      await deleteBatchApi(toDelete.id);
+      const ok = await deleteBatchApi(toDelete.id);
       const wasActive = toDelete.id === activeBatchId;
       setToDelete(null);
+      toast(ok ? `Deleted “${toDelete.name}”` : `The server could not delete “${toDelete.name}”. It may come back when you reload.`, { tone: ok ? 'ok' : 'err' });
       if (wasActive) navigate('/batch-select');
     } finally { setBusy(false); }
   };
@@ -162,7 +115,7 @@ export default function TopBar() {
                   const cur = b.id === activeBatchId;
                   return (
                     <div key={b.id} className={`group flex items-center rounded-md ${cur ? 'bg-tint' : 'hover:bg-page'}`}>
-                      <button className="flex-1 min-w-0 text-left px-2.5 py-2 text-[13.5px] text-ink flex items-center gap-2" onClick={() => { close(); void openWorkspace(b.id); }}>
+                      <button className="flex-1 min-w-0 text-left px-2.5 py-2 text-[13.5px] text-ink flex items-center gap-2" onClick={() => { close(); openWorkspace(b.id); }}>
                         <span className={`truncate ${cur ? 'font-semibold' : ''}`}>{b.name}</span>
                         {cur && <Check className="h-4 w-4 text-btn shrink-0 ml-auto" />}
                       </button>
@@ -181,7 +134,7 @@ export default function TopBar() {
               </div>
               <div className="v-msep" />
               {creating ? (
-                <form className="flex gap-1.5 p-1.5" onSubmit={e => { e.preventDefault(); void createWorkspace(); }}>
+                <form className="v-fade-in flex gap-1.5 p-1.5" onSubmit={e => { e.preventDefault(); void createWorkspace(); }}>
                   <input className="v-input h-8" autoFocus placeholder="Workspace name" value={newName} onChange={e => setNewName(e.target.value)} />
                   <button className="v-btn primary sm" disabled={!newName.trim() || busy}>{busy ? <span className="v-spin" /> : 'Create'}</button>
                 </form>
@@ -195,34 +148,18 @@ export default function TopBar() {
       </div>
 
       <div className="flex items-center gap-1.5">
+        <ModelMenu />
         <Menu
           align="right"
           width={300}
           trigger={({ toggle, open }) => (
-            <button className={`v-ib ${open ? 'on' : ''}`} onClick={() => { if (!open) void loadModels(); toggle(); }} aria-label="More" title="More" data-testid="more-menu">
+            <button className={`v-ib ${open ? 'on' : ''}`} onClick={toggle} aria-label="More" title="More" data-testid="more-menu">
               <MoreHorizontal />
             </button>
           )}
         >
           {(close) => (
             <div>
-              <div className="v-mh">Method</div>
-              {models.map(m => (
-                <button
-                  key={m.value}
-                  className={`v-mi ${m.value === model ? 'on' : ''}`}
-                  onClick={async () => {
-                    setModel(m.value);
-                    close();
-                    if (activeBatchId) { try { await api.setBatchModel(activeBatchId, toModelId(m.value)); } catch { /* ignore */ } }
-                  }}
-                >
-                  <Cpu />
-                  <span className="min-w-0"><span className="block font-medium">{m.label}</span>{m.desc && <span className="ms">{m.desc}</span>}</span>
-                  {m.value === model && <Check className="ck" />}
-                </button>
-              ))}
-              <div className="v-msep" />
               <button className="v-mi" onClick={() => { close(); navigate(`/dashboard/setup${activeBatchId ? `?batch=${activeBatchId}` : ''}`); }}>
                 <SlidersHorizontal /><span>Model setup<span className="ms">Target metric, horizon, segments</span></span>
               </button>
@@ -282,7 +219,7 @@ export function AccountMenu() {
           </div>
           <div className="v-msep" />
           <button className="v-mi" onClick={() => { close(); clerk.openUserProfile(); }}><UserRound />Manage account</button>
-          <button className="v-mi" onClick={() => { close(); void clerk.signOut({ redirectUrl: '/' }); }}><LogOut />Sign out</button>
+          <button className="v-mi" onClick={() => { close(); toast('Signing out…', { tone: 'info' }); void clerk.signOut({ redirectUrl: '/' }); }}><LogOut />Sign out</button>
         </div>
       )}
     </Menu>

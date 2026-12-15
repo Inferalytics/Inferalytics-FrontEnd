@@ -213,6 +213,8 @@ export interface ForecastData {
   holt_winters_parameters: { alpha: number; beta: number; gamma: number };
   components: { level: number; trend: number; seasonal: number[] };
   periods_ahead: number;
+  /** Worked out from other numbers than the table holds now, so it must not be reused as a target */
+  outdated?: boolean;
 }
 
 export type ForecastResponse    = ApiResponse<ForecastData>;
@@ -639,6 +641,8 @@ export interface WorldModel {
   changes_from_previous: ChangesFromPrevious | null;
   comparison: ScenarioComparison | null;
   world_model_tree: WorldModelTreeType | null;
+  /** Rebuilt from the server's stored run rather than returned by this session's assistant */
+  from_server?: boolean;
   /** Present when the scenario was built from a dataset design */
   data_basis?: { source: 'dataset_design'; estimated_share: number } | null;
 }
@@ -770,6 +774,7 @@ export interface AgentResponse {
     action: 'render_upload_modal' | 'stream_web_data' | 'configure_optimization' | string;
     target?: string;
     stream_url?: string;
+    domain?: string;
     // configure_optimization
     lockable_items?: LockableItem[];
     locked_labels?: string[];
@@ -809,6 +814,16 @@ export interface StoredForecastScenario {
   periods_ahead: number | null;
   parameters: Record<string, unknown>;
   created_at: string;
+}
+/** /optimization/scenarios/compare — two stored optimisation scenarios. */
+export interface OptimizationCompareResponse {
+  batch_id: string;
+  scenario_a: StoredOptimizationScenario;
+  scenario_b: StoredOptimizationScenario;
+  delta_egr: number | null;
+  delta_egr_pp: string | null;
+  winner: number;
+  winner_label: string | null;
 }
 export interface ScenariosListResponse {
   batch_id: string;

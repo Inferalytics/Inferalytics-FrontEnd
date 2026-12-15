@@ -1,3 +1,4 @@
+import { columnsOf } from './columns.ts';
 import type { WorkspaceTable, WorkspaceTableColumn, WorkspaceTableRow } from '../types/api';
 
 /**
@@ -289,7 +290,7 @@ export function mergeWebTableWithFileData(
 ): WorkspaceTable {
   if (!parsedRows || parsedRows.length === 0) return webTable;
 
-  const keys = Object.keys(parsedRows[0]);
+  const keys = columnsOf(parsedRows[0]);
   const itemKey =
     keys.find(k =>
       ['item', 'period', 'quarter', 'year', 'date', 'region', 'segment',

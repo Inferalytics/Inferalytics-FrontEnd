@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useSignUp } from '@clerk/clerk-react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Sparkles, AlertCircle, RefreshCw, ArrowLeft, Mail, Eye, EyeOff } from 'lucide-react';
+import { Sparkles, ArrowLeft, Mail, Eye, EyeOff } from 'lucide-react';
 import AuthLayout from '../components/layout/AuthLayout';
+import { AuthError, AuthSubmit } from '../components/v4/AuthForm';
+import { afterExit } from '../lib/motion';
 
 export default function SignUpPage() {
   const { isLoaded, signUp, setActive } = useSignUp();
@@ -21,6 +23,7 @@ export default function SignUpPage() {
   const [pendingVerification, setPendingVerification] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,6 +43,7 @@ export default function SignUpPage() {
       await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
       setPendingVerification(true);
     } catch (err: any) {
+      setLeaving(false);
       setError(err.errors?.[0]?.message || 'An error occurred during registration.');
     } finally {
       setLoading(false);
@@ -59,12 +63,15 @@ export default function SignUpPage() {
       });
 
       if (completeSignUp.status === 'complete') {
+        setLeaving(true);
+        await afterExit(260);
         await setActive({ session: completeSignUp.createdSessionId });
         navigate('/');
       } else {
         setError('Verification failed or additional signup fields required.');
       }
     } catch (err: any) {
+      setLeaving(false);
       setError(err.errors?.[0]?.message || 'Invalid verification code. Please try again.');
     } finally {
       setLoading(false);
@@ -72,12 +79,12 @@ export default function SignUpPage() {
   };
 
   return (
-    <AuthLayout>
+    <AuthLayout leaving={leaving}>
       <div className="w-full flex flex-col gap-6 px-2 md:px-4">
         
         {/* Header / Welcoming titles */}
         <div className="flex flex-col gap-2">
-          <h2 className="text-[24px] font-extrabold text-warm-text leading-tight tracking-tight font-sans">
+          <h2 className="text-[24px] font-bold text-ink leading-tight tracking-tight font-sans">
             {pendingVerification ? 'Confirm your email' : 'Create your workspace'}
           </h2>
           <p className="text-[13px] text-warm-muted leading-relaxed">
@@ -89,19 +96,14 @@ export default function SignUpPage() {
         </div>
 
         {/* Error Alert */}
-        {error && (
-          <div className="p-3.5 bg-destructive/10 border border-destructive/20 rounded-xl flex items-start gap-2.5 text-[11.5px] text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
+        <AuthError message={error} />
 
         {/* Phase 1: Input Profile Fields */}
         {!pendingVerification ? (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form key="profile" onSubmit={handleSubmit} className="v-fade-in flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+                <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                   First Name
                 </label>
                 <input
@@ -110,11 +112,11 @@ export default function SignUpPage() {
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   placeholder="Robert"
-                  className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                  className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+                <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                   Last Name
                 </label>
                 <input
@@ -123,13 +125,13 @@ export default function SignUpPage() {
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   placeholder="Smith"
-                  className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                  className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
                 />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Work Email
               </label>
               <input
@@ -138,12 +140,12 @@ export default function SignUpPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="robert@company.com"
-                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Password
               </label>
               <div className="relative">
@@ -153,7 +155,7 @@ export default function SignUpPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
                 />
                 <button
                   type="button"
@@ -165,22 +167,13 @@ export default function SignUpPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading || !isLoaded}
-              className="w-full py-2.5 mt-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? (
-                <RefreshCw className="h-4 w-4 animate-spin" />
-              ) : null}
-              Create Account
-            </button>
+            <AuthSubmit loading={loading} disabled={!isLoaded} busyLabel="Creating your account…">Create Account</AuthSubmit>
           </form>
         ) : (
           /* Phase 2: Enter Verification Code */
-          <form onSubmit={handleVerify} className="flex flex-col gap-4">
+          <form key="verify" onSubmit={handleVerify} className="v-fade-in flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Verification Code
               </label>
               <div className="relative">
@@ -190,22 +183,13 @@ export default function SignUpPage() {
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="123456"
-                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-mono tracking-widest"
+                  className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-mono tracking-widest"
                 />
                 <Mail className="h-4 w-4 text-warm-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading || !isLoaded}
-              className="w-full py-2.5 mt-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? (
-                <RefreshCw className="h-4 w-4 animate-spin" />
-              ) : null}
-              Verify &amp; Enter Workspace
-            </button>
+            <AuthSubmit loading={loading} disabled={!isLoaded} busyLabel="Checking the code…">Verify &amp; Enter Workspace</AuthSubmit>
 
             <button
               type="button"
@@ -219,7 +203,7 @@ export default function SignUpPage() {
 
         <div className="text-[12.5px] text-warm-muted border-t border-warm-border/60 pt-5">
           Already have an account?{' '}
-          <Link to="/sign-in" className="text-[#FF5A1F] font-bold hover:underline">
+          <Link to="/sign-in" className="text-[#0E6BD8] font-bold hover:underline">
             Sign in
           </Link>
         </div>

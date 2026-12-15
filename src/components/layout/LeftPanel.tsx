@@ -1,8 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { useUser, useAuth } from '@clerk/clerk-react';
 import { useStore, buildVisualTableFromContent, setForecastPageCache } from '../../store/useStore';
-import { Sparkles, Send, RefreshCw, Paperclip, Bot, ArrowRight, Loader2 } from 'lucide-react';
+import { Send, Paperclip, ArrowRight, Loader2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ProvenanceInspector from './ProvenanceInspector';
 import api from '../../api';
@@ -19,11 +18,33 @@ import type { WorkspaceTableRow } from '../../types/api';
 import type { ConversationTurn } from '../../types/api';
 import DataSourceModal from './panels/DataSourceModal';
 import { toolProgressLabel } from '../../lib/agentStream';
+import { addTurnText, beginTurn, clearTurnText, endTurn, setActivity, turnDelivered, useTurn } from '../../lib/turn';
+import { turnFailure } from '../../lib/turnFailure';
+import { answerIsStep, keepAnswer, takeAnswer } from '../../lib/answers';
+import { MessageStatus, TurnLine, TurnStatus } from './TurnStatus';
 import { BUILD_WORLD_MODEL_EVENT } from './panels/ConfigureBar';
 import { DATASET_ACTION_EVENT } from './panels/DatasetDesignTable';
 import { useWorkspaceProgress } from './useWorkspaceProgress';
-import type { DatasetAction, OptimizationSettings } from '../../types/api';
-import type { PipelinePhase } from '../../types';
+import { useUi } from '../../store/useUi';
+import { RESET_CONVERSATION_EVENT } from './TopBar';
+import { columnsOf } from '../../lib/columns';
+import { failureText, type FileRow } from '../../lib/fileRows';
+import { uploadTable } from '../../lib/uploadTable';
+import { typedConflicts } from '../../lib/fileConflicts';
+import { cleanAgentReply, streamingText } from '../../lib/agentReply';
+import { CHOOSE_DATA_EVENT, PICK_FILE_EVENT, useGo } from '../../lib/links';
+import { usePresence, useReopened } from '../../lib/motion';
+import { toast } from '../v4/Toast';
+import FloatingReply from './FloatingReply';
+import { setFloatBase } from '../../lib/floating';
+import { authFetch } from '../../api/axiosClient';
+import { closeWebLookup, resumeWebLookup, runWebLookup, WEB_DECIDED_EVENT } from '../../lib/webLookup';
+import { rejected, type WebValue } from '../../lib/webReview';
+import { takePendingStart } from '../../lib/pendingStart';
+import { PanelLeftClose, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
+import type { AgentResponse, DatasetAction, OptimizationSettings } from '../../types/api';
+import { confidenceLevel } from '../../lib/runInfo';
+import type { Message, PipelinePhase } from '../../types';
 
 // Which pipeline step a running tool belongs to (drives the step strip)
 const TOOL_PHASE: Record<string, PipelinePhase> = {
@@ -106,6 +127,8 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
     | { type: 'section-header'; text: string }
     | { type: 'hr' }
     | { type: 'bullet'; text: string }
+    | { type: 'numbered'; n: string; text: string }
+    | { type: 'quote'; text: string }
     | { type: 'paragraph'; text: string }
     | { type: 'spacer' };
 
@@ -215,6 +238,15 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       blocks.push({ type: 'h3', text: trimmed.slice(4) });
     } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
       blocks.push({ type: 'bullet', text: trimmed.slice(2) });
+    } else if (trimmed.startsWith('>')) {
+      // consecutive "> " lines form one quote
+      const prev = blocks[blocks.length - 1];
+      const text = trimmed.replace(/^>\s?/, '');
+      if (prev && prev.type === 'quote') prev.text += `\n${text}`;
+      else blocks.push({ type: 'quote', text });
+    } else if (/^\d+[.)]\s+/.test(trimmed)) {
+      const m = trimmed.match(/^(\d+)[.)]\s+(.*)$/)!;
+      blocks.push({ type: 'numbered', n: m[1], text: m[2] });
     } else if (!trimmed) {
       blocks.push({ type: 'spacer' });
     } else {
@@ -241,7 +273,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         <div
           key={`code-${bIdx}`}
           className={`my-2.5 rounded-xl border overflow-hidden shadow-2xs select-text ${
-            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#FAF9F7]'
+            isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-[#F8FAFD]'
           }`}
         >
           {block.language && block.language !== 'text' && block.language !== 'diagram' && (
@@ -267,7 +299,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       return (
         <div
           key={`sh-${bIdx}`}
-          className={`text-[13px] font-bold font-mono uppercase tracking-wide mt-3 mb-1 pt-2 border-t ${
+          className={`text-[13px] font-semibold mt-3 mb-1 pt-2 border-t ${
             isUser ? 'text-white border-white/20' : 'text-warm-text border-warm-border/40'
           }`}
         >
@@ -279,8 +311,8 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
       const isResults = block.text.includes('RESULTS');
       return (
         <div key={`h1-${bIdx}`} className="flex items-center gap-2 mt-2.5 mb-1.5">
-          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#2C6E25] animate-pulse shrink-0" />}
-          <h3 className={`text-[13.5px] font-black tracking-tight uppercase font-mono ${isUser ? 'text-white' : 'text-warm-text'}`}>
+          {isResults && <span className="h-2.5 w-2.5 rounded-full bg-[#0F7F4B] animate-pulse shrink-0" />}
+          <h3 className={`text-[14px] font-semibold ${isUser ? 'text-white' : 'text-ink'}`}>
             {processInline(block.text)}
           </h3>
         </div>
@@ -300,10 +332,26 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         </h5>
       );
     }
+    if (block.type === 'quote') {
+      return (
+        <div key={`q-${bIdx}`} className={`my-2 rounded-md px-3 py-2 text-[12.5px] leading-relaxed border-l-[3px] ${
+          isUser ? 'border-white/50 bg-white/10 text-white' : 'border-[#E2B45F] bg-[#FFF6E3] text-ink'}`}>
+          {block.text.split('\n').map((l, li) => <div key={li}>{processInline(l)}</div>)}
+        </div>
+      );
+    }
+    if (block.type === 'numbered') {
+      return (
+        <div key={`n-${bIdx}`} className="flex items-start gap-2 my-1 pl-1">
+          <span className={`${isUser ? 'text-white/80' : 'text-btn'} font-semibold select-none text-[12px] leading-relaxed tabular-nums min-w-[14px]`}>{block.n}.</span>
+          <div className={`flex-1 text-[12.5px] leading-relaxed ${isUser ? 'text-white/95' : 'text-ink'}`}>{processInline(block.text)}</div>
+        </div>
+      );
+    }
     if (block.type === 'bullet') {
       return (
         <div key={`b-${bIdx}`} className="flex items-start gap-2 my-1 pl-1">
-          <span className={`${isUser ? 'text-white/80' : 'text-[#FF5A1F]'} font-bold select-none text-[12px] leading-tight`}>•</span>
+          <span className={`${isUser ? 'text-white/80' : 'text-[#0E6BD8]'} font-bold select-none text-[12px] leading-tight`}>•</span>
           <div className={`flex-1 text-[12px] leading-relaxed ${isUser ? 'text-white/95' : 'text-warm-text/90'}`}>
             {processInline(block.text)}
           </div>
@@ -315,7 +363,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
         <div key={`tbl-${bIdx}`} className={`my-2.5 overflow-x-auto rounded-xl border ${isUser ? 'border-white/20 bg-white/10' : 'border-warm-border bg-white'} shadow-2xs`}>
           <table className="w-full text-left border-collapse text-[11px] font-sans">
             <thead>
-              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#FAF9F7] border-warm-border text-warm-text'} border-b text-[10px] font-mono uppercase font-bold`}>
+              <tr className={`${isUser ? 'bg-white/10 border-white/20 text-white' : 'bg-[#F8FAFD] border-warm-border text-warm-text'} border-b text-[10px] font-mono uppercase font-bold`}>
                 {block.headers.map((h, hIdx) => (
                   <th key={hIdx} className={`py-2 px-2.5 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>
                     {processInline(h)}
@@ -325,7 +373,7 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
             </thead>
             <tbody className={isUser ? "divide-y divide-white/10" : "divide-y divide-warm-border/30"}>
               {block.rows.map((row, rIdx) => (
-                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#FFF2EE]/25 transition-colors"}>
+                <tr key={rIdx} className={isUser ? "hover:bg-white/10 transition-colors" : "hover:bg-[#EAF2FE]/25 transition-colors"}>
                   {row.map((cell, cIdx) => (
                     <td
                       key={cIdx}
@@ -334,11 +382,11 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
                       }`}
                     >
                       {cell.includes('✓') ? (
-                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>
+                        <span className={`inline-flex items-center gap-1 font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>
                           {processInline(cell)}
                         </span>
                       ) : cell.startsWith('+') ? (
-                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#2C6E25]'}`}>{processInline(cell)}</span>
+                        <span className={`font-bold ${isUser ? 'text-emerald-300' : 'text-[#0F7F4B]'}`}>{processInline(cell)}</span>
                       ) : (
                         processInline(cell)
                       )}
@@ -359,35 +407,29 @@ const renderFormattedText = (content: string | undefined | null, isUser = false)
   });
 };
 
-const cleanAgentReply = (rawText: string): string => {
-  if (!rawText) return '';
-  if (
-    /^(THINK|CLARIFY|PLAN|EXECUTE|\s*zation request)/i.test(rawText.trim()) ||
-    rawText.includes('zation request') ||
-    rawText.includes('How far forward would you like to forecast?') ||
-    rawText.includes('Current data spans')
-  ) {
-    return '';
-  }
-  return rawText
-    .replace(/━━━\s*PHASE\s*\d.*?━━━/gis, '')
-    .replace(/PHASE\s*\d\s*[—–-]\s*(THINK|CLARIFY|PLAN|EXECUTE).*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/──\s*DATA\s*(SCIENTIST|ENGINEER)\s*LENS\s*──.*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/DATA\s*(SCIENTIST|ENGINEER)\s*LENS:.*?(?=\n\n|\n[A-Z]|\Z)/gis, '')
-    .replace(/\*Executed:\*.*$/gm, '')
-    .replace(/Vectorising \d+\s*\/\s*\d+ fields/gi, '')
-    .replace(/Running pipeline step \d+/gi, '')
-    .trim();
+/** Button presses the advisor receives as commands, in the words the user saw. */
+const COMMAND_TEXT: Record<string, string> = {
+  proceed_with_estimates: 'Continue with the values in the table',
+  proceed_without_data: 'Use web data',
+  web_data_ready: 'Web data is ready',
+  upload_success: 'File uploaded',
 };
 
-export default function LeftPanel() {
-  const { user } = useUser();
-  const { getToken } = useAuth();
-  const displayName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || 'User';
+/** What the user sees of their own message: without the file details that are added for the advisor. */
+const userMessageText = (content: string) => {
+  const attached = content.match(/\n\nI attached (.+?); it is already uploaded/);
+  if (attached) return `${content.slice(0, attached.index)}\n\nAttached: **${attached[1]}**`;
+  return COMMAND_TEXT[content.trim()] ?? content;
+};
+
+export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
 
   const {
     conversation,
     addMessage,
+    addMessageTo,
+    removeMessage,
+    setMessageStatus,
     selectedProvenanceMetric,
     runOptimisation,
     runScenarioB,
@@ -398,14 +440,11 @@ export default function LeftPanel() {
     addWorldModel,
     worldModels,
     setLatestForecast,
-    addForecastScenario,
     setForecastScenarios,
     latestForecast,
     egrTarget,
     setPipelineStage,
-    resetTableData,
     setVisualTable,
-    workspaceTable,
     setWorkspaceTable,
     datasetDesign,
     setDatasetDesign,
@@ -415,82 +454,72 @@ export default function LeftPanel() {
     setIsAwaitingDataSelection,
     setWorldModelSubView,
     leftSidebarOpen,
+    setLeftSidebarOpen,
     setPipelinePhase,
     setConfigureStep,
     updateConfigureStep,
   } = useStore();
+  const livePhase = useStore(s => s.pipelinePhase);
 
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
-  const { dataRows, scenarioCount } = useWorkspaceProgress();
+  const { scenarioCount } = useWorkspaceProgress();
   const [inputVal, setInputVal] = useState('');
-  const [isOptimizing, setIsOptimizing] = useState(false);
+  // The answer being worked on lives outside this panel, so it survives leaving the page
+  const turn = useTurn(s => s.turn);
+  const isOptimizing = !!turn;
+  const turnHere = turn?.batchId === activeBatchId;
+  const shownTurn = turnHere ? turn : null;
   const [isStreaming, setIsStreaming] = useState(false);
-  // Live agent output while a chat turn streams; replaced by the final reply when it completes
-  const [streamingReply, setStreamingReply] = useState('');
-  const [agentActivity, setAgentActivity] = useState<string | null>(null);
   const [showDataSourceModal, setShowDataSourceModal] = useState(false);
+  const [dataReopened, setDataReopened] = useState(false);
+  const estimatedCells = datasetDesign
+    ? Object.values(datasetDesign.cells).flatMap(r => Object.values(r)).filter(c => c.status === 'estimated' || c.status === 'interpolated').length
+    : 0;
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const scrolledBatch = useRef<string | null>(null);
+  const go = useGo();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileRef = useRef<HTMLInputElement>(null);
   const historyRef = useRef<ConversationTurn[]>([]);
 
-  // Parse CSV string helper
-  const parseCsvString = (csvText: string): Record<string, any>[] => {
-    const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length < 2) return [];
+  // Work goes on when the user opens another workspace or the start page. What it brings may only
+  // change the screen while its own workspace is the one being looked at.
+  const isHere = (batchId: string) => useStore.getState().activeBatchId === batchId;
+  const isOnScreen = (batchId: string) => isHere(batchId) && window.location.pathname.startsWith('/dashboard');
+  const tellElsewhere = (batchId: string, text: string) => {
+    const name = useStore.getState().batches.find(b => b.id === batchId)?.name;
+    toast(name ? `${text} in “${name}”` : text, { tone: 'info', action: { label: 'Open', fn: () => navigate(`/dashboard/conversation?batch=${batchId}`) } });
+  };
 
-    const parseLine = (line: string): string[] => {
-      const res: string[] = [];
-      let current = '';
-      let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (char === '"') {
-          inQuotes = !inQuotes;
-        } else if (char === ',' && !inQuotes) {
-          res.push(current.trim());
-          current = '';
-        } else {
-          current += char;
-        }
-      }
-      res.push(current.trim());
-      return res.map(s => s.replace(/^"|"$/g, '').trim());
-    };
-
-    const headers = parseLine(lines[0]);
-    const rows: Record<string, any>[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const vals = parseLine(lines[i]);
-      if (vals.length === 0 || (vals.length === 1 && !vals[0])) continue;
-      const rowObj: Record<string, any> = {};
-      headers.forEach((h, idx) => {
-        const v = vals[idx] ?? '';
-        const num = parseFloat(v.replace(/[$,]/g, ''));
-        rowObj[h] = (!isNaN(num) && !isNaN(Number(v.replace(/[$,]/g, '')))) ? num : v;
-      });
-      rows.push(rowObj);
+  /** The message has its answer, or will not get one: `note` says why. */
+  const settleMessage = (batchId: string, note?: string, interrupted = false) => {
+    const id = useTurn.getState().turn?.messageId;
+    if (id) setMessageStatus(batchId, id, note ? (interrupted ? 'interrupted' : 'failed') : undefined, note);
+    return !!id;
+  };
+  const failTurn = (batchId: string, note: string, interrupted: boolean, text: string, request: Message['request']) => {
+    // a step the app took by itself has no message of the user to mark
+    if (!settleMessage(batchId, note, interrupted)) {
+      addMessageTo(batchId, { role: 'ai', id: crypto.randomUUID(), content: note, status: interrupted ? 'interrupted' : 'failed', statusNote: note, request: { ...request, silent: true }, retryText: text });
     }
+    if (!isOnScreen(batchId)) tellElsewhere(batchId, 'A message was not answered');
+  };
 
-    return rows;
+  const ensureWorkspace = async (): Promise<string> => {
+    const id = useStore.getState().activeBatchId;
+    if (/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(id ?? '')) return id;
+    const name = `Workspace ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    if (createBatchApi) return createBatchApi(name);
+    const created = (await api.createBatch(name)).data.batch_id;
+    await api.switchBatch(created);
+    return created;
   };
 
   const streamWebBenchmarks = async (streamUrl: string) => {
     const SKEL = 'skel_';
 
     // If backend returns a relative URL, prepend the API base
-    const base = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000';
-    const fullUrl = streamUrl.startsWith('http') ? streamUrl : `${base}${streamUrl}`;
-    console.log('[SSE] connecting to', fullUrl);
-
-    // Get auth token — same priority as axiosClient (stored key first, then Clerk JWT)
-    const storedKey = localStorage.getItem('ips_api_key');
-    const token = storedKey || await getToken().catch(() => null);
-    const headers: Record<string, string> = { Accept: 'text/event-stream' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     // Ensure the spreadsheet is visible immediately with skeleton rows so user sees activity
     setTableWorkspaceViewMode('grid');
     const PLACEHOLDER_COUNT = 8;
@@ -505,7 +534,7 @@ export default function LeftPanel() {
         { id: 'Unit',        name: 'Unit',       type: 'text'   },
         { id: 'Domain',      name: 'Domain',     type: 'text'   },
         { id: 'source_name', name: 'Source',     type: 'text'   },
-        { id: 'confidence',  name: 'Confidence', type: 'number' },
+        { id: 'confidence',  name: 'Confidence', type: 'text'   },
       ],
       rows: placeholderRows,
       version: 1,
@@ -525,7 +554,7 @@ export default function LeftPanel() {
     };
 
     try {
-      const res = await fetch(fullUrl, { headers });
+      const res = await authFetch(streamUrl, { headers: { Accept: 'text/event-stream' } });
       if (!res.ok || !res.body) throw new Error(`Stream ${res.status}`);
 
       const reader = res.body.getReader();
@@ -583,7 +612,7 @@ export default function LeftPanel() {
             const row: import('../../types/api').WorkspaceTableRow = {
               id: rowId, item: metricName,
               Value: evt.Value, Unit: evt.Unit, Domain: evt.Domain,
-              source_name: evt.source_name, confidence: evt.confidence,
+              source_name: evt.source_name, confidence: confidenceLevel(typeof evt.confidence === 'number' ? evt.confidence : null) ?? '',
             };
             applyRows(rows => {
               const without = rows.filter(r => r.id !== row.id);
@@ -615,7 +644,73 @@ export default function LeftPanel() {
     }
   };
 
+  // Approved table: look its rows up directly. Left to the advisor, the lookup was sometimes skipped,
+  // and the values it finds have to be checked before they are used.
+  const lookUpOnWeb = async (domain?: string) => {
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    if (!design) return;
+    const group = design.dimensions.find(d => d.kind === 'input' && d.group && d.group !== 'General')?.group ?? '';
+    setShowDataSourceModal(false);
+    setIsAwaitingDataSelection(false);
+    setPipelinePhase('data');
+    setTableWorkspaceViewMode('grid');
+    beginTurn(batchId);
+    turnDelivered();
+    setActivity('Looking on the web…');
+    const outcome = await runWebLookup(batchId, design, domain || group, setActivity);
+    endTurn();
+    if (isHere(batchId)) await useStore.getState().loadDatasetDesign();
+    if (!isOnScreen(batchId)) tellElsewhere(batchId, outcome === 'review' ? 'Web values are ready to check' : 'The web lookup has finished');
+    if (outcome === 'review') {
+      addMessageTo(batchId, { role: 'ai', content: 'I found some values on the web. Check them above the table and choose which ones to use.' });
+      return;
+    }
+    addMessageTo(batchId, { role: 'ai', content: outcome === 'none'
+      ? 'I found no new values on the web for these rows, so your table has not changed. You can add a file or go on with the values you have.'
+      : 'The web lookup did not work this time, so your table has not changed. You can try again, add a file, or go on with the values you have.' });
+    if (!isOnScreen(batchId)) return;
+    setDataReopened(true);
+    setShowDataSourceModal(true);
+  };
+
+  const applyWebValues = async (values: WebValue[]) => {
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    if (!design || isOptimizing) return;
+    const edits = rejected(values);
+    if (edits.length) {
+      beginTurn(batchId);
+      turnDelivered();
+      setActivity('Saving your choice…');
+      try {
+        // putting a value back reopens the table, so approve it again as it was
+        setDatasetDesign(await api.patchDatasetDesignCells(batchId, design.version, edits));
+        const res = await api.agentChat({ message: 'Approve structure', batch_id: batchId, conversation_history: [], dataset_action: { type: 'approve' } });
+        if (!isHere(batchId)) return;
+        if (res.dataset_design) setDatasetDesign(res.dataset_design);
+      } catch {
+        await useStore.getState().loadDatasetDesign();
+        toast('Could not save your choice. Please try again.', { tone: 'err' });
+        return;
+      } finally {
+        endTurn();
+      }
+    }
+    closeWebLookup();
+    await sendMessage('web_data_ready', true);
+  };
+  useEffect(() => {
+    const onDecided = (e: Event) => void applyWebValues((e as CustomEvent<WebValue[]>).detail);
+    window.addEventListener(WEB_DECIDED_EVENT, onDecided);
+    return () => window.removeEventListener(WEB_DECIDED_EVENT, onDecided);
+  });
+  useEffect(() => { if (activeBatchId) void resumeWebLookup(activeBatchId); }, [activeBatchId]);
+
   const handleModalNo = () => {
+    if (useStore.getState().datasetDesign?.status === 'approved') {
+      addMessage({ role: 'user', content: 'Use web data' });
+      void lookUpOnWeb();
+      return;
+    }
     setShowDataSourceModal(false);
     setIsAwaitingDataSelection(false);
     void sendMessage('proceed_without_data');
@@ -638,59 +733,73 @@ export default function LeftPanel() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (pipelineFileRef.current) pipelineFileRef.current.value = '';
+    await uploadIntoPipeline(file);
+  };
 
-    addMessage({ role: 'user', content: `Uploading: ${file.name}` });
-    addMessage({ role: 'ai', content: `Processing ${file.name} and combining with web benchmark data...` });
-    setIsOptimizing(true);
+  // Upload a file for the agent's pipeline: the server matches it into the approved design
+  const uploadIntoPipeline = async (file: File) => {
+    const { datasetDesign: design, activeBatchId: batchId } = useStore.getState();
+    const intoDesign = design?.status === 'approved';
+    const id = crypto.randomUUID();
+    beginTurn(batchId, id);
+    setActivity(`Uploading ${file.name}…`);
+    addMessage({ role: 'user', id, status: 'pending', content: `Uploading: ${file.name}` });
 
+    let parsedRows: FileRow[];
     try {
-      const text = await file.text();
-      const parsedRows = parseCsvString(text);
-      try { await api.uploadFile(file); } catch {}
-
-      const currentTable = useStore.getState().workspaceTable;
-      if (parsedRows.length > 0 && currentTable?.columns?.length) {
-        setWorkspaceTable(mergeWebTableWithFileData(currentTable, parsedRows, file.name));
-      }
-      await sendMessage('upload_success');
-    } catch {
-      await sendMessage('upload_success');
+      parsedRows = (await uploadTable(file, batchId)).rows;
+    } catch (err) {
+      // nothing arrived, so the advisor must not go on as if it had
+      failTurn(batchId, `I could not read ${file.name}. ${failureText(err)}`, false, '', undefined);
+      endTurn();
+      return;
     }
+    turnDelivered();
+    setActivity(intoDesign ? 'Matching it to your table…' : 'Adding it to your table…');
+    const edits = intoDesign && design ? typedConflicts(design, parsedRows) : [];
+    useUi.getState().setFileConflict(edits.length ? { batchId, fileName: file.name, edits } : null);
+
+    const currentTable = useStore.getState().workspaceTable;
+    if (isHere(batchId) && parsedRows.length > 0 && currentTable?.columns?.length) {
+      setWorkspaceTable(mergeWebTableWithFileData(currentTable, parsedRows, file.name));
+    }
+    await sendMessage('upload_success', true, { batchId });
   };
 
   const sendMessage = async (
     userText: string,
     silent = false,
-    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction } = {},
+    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction; batchId?: string } = {},
   ) => {
     if (!userText.trim()) return;
+    // one answer at a time; only the app's own next step may follow in the same turn
+    if (useTurn.getState().turn && !silent) {
+      toast('Still working on the last message.', { tone: 'info' });
+      return;
+    }
     const settings = opts.optimizationSettings;
     const datasetAction = opts.datasetAction;
 
     // ── Full scenario: step through Forecast → IPS Engine → World Model ─────
     if (!settings && !datasetAction && isFullScenarioRequest(userText)) {
-      addMessage({ role: 'user', content: userText });
-      setIsOptimizing(true);
-
+      const id = crypto.randomUUID();
+      beginTurn(activeBatchId, id);
       let targetBatchId = activeBatchId;
-      const isUuid = targetBatchId && /^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(targetBatchId);
-      if (!isUuid) {
-        if (createBatchApi) {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          targetBatchId = await createBatchApi(defaultName);
-        } else {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          const createRes = await api.createBatch(defaultName);
-          targetBatchId = createRes.data.batch_id;
-          await api.switchBatch(targetBatchId);
-        }
+      try {
+        targetBatchId = await ensureWorkspace();
+      } catch (err) {
+        endTurn();
+        setInputVal(userText);
+        toast(turnFailure(err, false, navigator.onLine), { tone: 'err' });
+        return;
       }
+      beginTurn(targetBatchId, id);
+      addMessageTo(targetBatchId, { role: 'user', id, status: 'pending', content: userText });
 
       const batchQ = targetBatchId ? `?batch=${targetBatchId}` : '';
-      const batchSep = batchQ ? '&' : '?';
       const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
       const batchModelsBefore = worldModels.filter(wm => wm.batch_id === targetBatchId);
-      const batchForecast = (latestForecast?.batch_id === targetBatchId) ? latestForecast : null;
+      const batchForecast = (latestForecast?.batch_id === targetBatchId && !latestForecast.outdated) ? latestForecast : null;
       const lastWM = batchModelsBefore[batchModelsBefore.length - 1];
 
       const agentPrompt = hasExplicitPipelineParams(userText)
@@ -703,18 +812,34 @@ export default function LeftPanel() {
             egrTarget,
           });
 
+      const visit = (path: string) => { if (isOnScreen(targetBatchId)) navigate(path); };
       try {
         setPipelineStage('forecast');
-        navigate(`/dashboard/forecast${batchQ}`);
+        visit(`/dashboard/forecast${batchQ}`);
 
-        const apiCall = api.agentChat({ message: agentPrompt, batch_id: targetBatchId, conversation_history: historyRef.current });
+        const apiCall = api.agentChat({ message: agentPrompt, batch_id: targetBatchId, conversation_history: historyRef.current }, {
+          onOpen: turnDelivered,
+          onToolStart: name => setActivity(toolProgressLabel(name)),
+          onToolEnd: () => setActivity(null),
+        });
         const [res] = await Promise.all([apiCall, wait(3000)]);
 
+        if (res.error && res.error !== 'TIMEOUT') {
+          setPipelineStage(null);
+          failTurn(targetBatchId, res.reply, false, userText, undefined);
+          return;
+        }
         const wm = res.world_model ?? null;
         if (wm) addWorldModel(wm);
         const replyText = res.reply || '';
         historyRef.current = [...historyRef.current, { role: 'user', content: userText }, { role: 'assistant', content: replyText }];
-        addMessage({ role: 'ai', content: replyText });
+        settleMessage(targetBatchId);
+        addMessageTo(targetBatchId, { role: 'ai', content: replyText });
+        if (!isOnScreen(targetBatchId)) {
+          setPipelineStage(null);
+          tellElsewhere(targetBatchId, 'Your answer is ready');
+          return;
+        }
 
         if (syncBackendState) await syncBackendState();
 
@@ -729,51 +854,49 @@ export default function LeftPanel() {
         setPipelineStage(null);
         await wait(2500);
 
-        navigate(`/dashboard/ips-engine${batchQ}`);
+        visit(`/dashboard/ips-engine${batchQ}`);
         await wait(2500);
 
-        navigate(`/dashboard/world-model${batchQ}`);
+        visit(`/dashboard/world-model${batchQ}`);
 
         const totalAfter = batchModelsBefore.length + (wm ? 1 : 0);
         if (totalAfter > 1) {
           await wait(2500);
-          navigate(`/dashboard/world-model${batchQ}${batchSep}view=compare`);
+          visit(`/dashboard/learning${batchQ}`);
         }
       } catch (err: any) {
         setPipelineStage(null);
-        const detail = err?.response?.data?.detail || err?.message || 'Full scenario failed';
-        addMessage({ role: 'ai', content: `Error: ${detail}` });
+        const delivered = !!useTurn.getState().turn?.delivered;
+        failTurn(targetBatchId, turnFailure(err, delivered, navigator.onLine), delivered, userText, undefined);
       } finally {
-        setIsOptimizing(false);
+        endTurn();
       }
       return;
     }
     // ────────────────────────────────────────────────────────────────────────
 
-    if (!silent) addMessage({ role: 'user', content: userText });
+    const id = silent ? null : crypto.randomUUID();
+    const startedIn = opts.batchId ?? activeBatchId;
+    beginTurn(startedIn, id);
+    let targetBatchId = startedIn;
+    try {
+      if (!opts.batchId) targetBatchId = await ensureWorkspace();
+    } catch (err) {
+      endTurn();
+      if (!silent) setInputVal(userText);
+      toast(turnFailure(err, false, navigator.onLine), { tone: 'err' });
+      return;
+    }
+    if (targetBatchId !== startedIn) beginTurn(targetBatchId, id);
+    const request = settings || datasetAction ? { optimizationSettings: settings, datasetAction } : undefined;
+    if (id) addMessageTo(targetBatchId, { role: 'user', id, status: 'pending', content: userText, request });
 
     try {
-      setIsOptimizing(true);
-
-      let targetBatchId = activeBatchId;
-      const isUuid = targetBatchId && /^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(targetBatchId);
-
-      if (!isUuid) {
-        if (createBatchApi) {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          targetBatchId = await createBatchApi(defaultName);
-        } else {
-          const defaultName = `Batch ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-          const createRes = await api.createBatch(defaultName);
-          targetBatchId = createRes.data.batch_id;
-          await api.switchBatch(targetBatchId);
-        }
-      }
-
       // The dataset design table is the Conversation tab's spreadsheet; bring the user
       // there (once) whenever the table is being shaped or needs approving again.
       let onSpreadsheet = !tab || tab === 'conversation';
       const showSpreadsheet = () => {
+        if (!isOnScreen(targetBatchId)) return;
         setTableWorkspaceViewMode('grid');
         if (!onSpreadsheet) {
           onSpreadsheet = true;
@@ -790,30 +913,67 @@ export default function LeftPanel() {
           dataset_action: datasetAction,
         },
         {
-          onTextDelta: (text) => setStreamingReply(prev => prev + text),
+          onOpen: turnDelivered,
+          onTextDelta: addTurnText,
           // Text written before a tool call is preamble; show the tool's progress instead
           onToolStart: (name) => {
-            setStreamingReply('');
-            setAgentActivity(toolProgressLabel(name));
+            clearTurnText();
+            setActivity(toolProgressLabel(name));
             const phase = TOOL_PHASE[name];
-            if (phase) setPipelinePhase(phase);
+            if (phase && isHere(targetBatchId)) setPipelinePhase(phase);
           },
-          onToolEnd: () => setAgentActivity(null),
+          onToolEnd: () => setActivity(null),
           onWorkspaceTable: (table) => {
-            if (table.columns && table.columns.length > 0) setWorkspaceTable(table);
+            if (isHere(targetBatchId) && table.columns && table.columns.length > 0) setWorkspaceTable(table);
           },
           // The design table fills in live while the agent shapes it
           onDatasetDesign: (design) => {
+            if (!isHere(targetBatchId)) return;
             setDatasetDesign(design);
             showSpreadsheet();
           },
         },
       );
-      setStreamingReply('');
-      setAgentActivity(null);
+      clearTurnText();
+      setActivity(null);
 
+      // the service said why it could not answer; nothing of this turn was kept
+      if (res.error && res.error !== 'TIMEOUT' && res.error !== 'INVALID_SETTINGS') {
+        failTurn(targetBatchId, cleanAgentReply(res.reply) || 'The server had a problem and did not answer.', false, userText, request);
+        if (settings && isHere(targetBatchId)) { updateConfigureStep({ submitting: false }); setPipelinePhase('configure'); }
+        return;
+      }
+      settleMessage(targetBatchId);
+      if (!isOnScreen(targetBatchId)) {
+        if (!answerIsStep(res)) addMessageTo(targetBatchId, { role: 'ai', content: cleanAgentReply(res.reply) || 'Done. Have a look at the table.' });
+        keepAnswer(targetBatchId, { res, text: userText, settings });
+        tellElsewhere(targetBatchId, 'Your answer is ready');
+        return;
+      }
+      await applyAnswer(targetBatchId, res, userText, settings, false);
+    } catch (err) {
+      console.warn('Agent call error in LeftPanel:', err);
+      const delivered = !!useTurn.getState().turn?.delivered;
+      failTurn(targetBatchId, turnFailure(err, delivered, navigator.onLine), delivered, userText, request);
+      if (isHere(targetBatchId)) {
+        if (settings) { updateConfigureStep({ submitting: false }); setPipelinePhase('configure'); }
+        // the server may have changed the table before the connection was lost
+        if (delivered) void syncBackendState?.();
+      }
+    } finally {
+      endTurn();
+    }
+  };
+
+  /** Show what an answer brought: its text, the table, a question about the data, a finished model. */
+  const applyAnswer = async (batchId: string, res: AgentResponse, userText: string, settings: OptimizationSettings | undefined, replied: boolean) => {
+      const viewNow = () => window.location.pathname.split('/')[2] ?? 'conversation';
+      const showSpreadsheet = () => {
+        setTableWorkspaceViewMode('grid');
+        if (viewNow() !== 'conversation') navigate(`/dashboard/conversation?batch=${batchId}`);
+      };
       const reply = res.reply || res.error || 'No response from agent.';
-      const replyContent = cleanAgentReply(reply) || reply;
+      const replyContent = cleanAgentReply(reply) || 'Done. Have a look at the table.';
 
       historyRef.current = [
         ...historyRef.current,
@@ -871,6 +1031,11 @@ export default function LeftPanel() {
       if (uiCmd === 'stream_web_data') {
         // Don't show reply — stream rows live into the spreadsheet
         setPipelinePhase('data');
+        if (useStore.getState().datasetDesign?.status === 'approved') {
+          const domain = res.ui_command!.domain;
+          setTimeout(() => void lookUpOnWeb(domain), 0);   // after this turn has ended
+          return;
+        }
         setIsStreaming(true);
         streamWebBenchmarks(res.ui_command!.stream_url!);
         return;
@@ -881,11 +1046,13 @@ export default function LeftPanel() {
         setPipelinePhase('data');
         setTableWorkspaceViewMode('grid');
         setIsAwaitingDataSelection(true);
+        setDataReopened(false);
         setShowDataSourceModal(true);
         return;
       }
 
-      addMessage({ role: 'ai', content: replyContent });
+      if (!replied) addMessageTo(batchId, { role: 'ai', content: replyContent });
+      setActivity('Updating your pages…');
 
       if (syncBackendState) {
         await syncBackendState();
@@ -910,6 +1077,8 @@ export default function LeftPanel() {
         } catch {}
       }
 
+      if (!isOnScreen(batchId)) return;   // left while the workspace was being refreshed
+
       // A table being designed, or changed since its data was prepared, is approved or
       // edited on the spreadsheet — take the user there instead of leaving them elsewhere.
       const designIsDraft = (res.dataset_design ?? useStore.getState().datasetDesign)?.status === 'draft';
@@ -931,15 +1100,15 @@ export default function LeftPanel() {
 
       // The Configure step lives on the conversation spreadsheet
       if (uiCmd === 'configure_optimization') {
-        if (tab && tab !== 'conversation') {
-          navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`);
+        if (viewNow() !== 'conversation') {
+          navigate(`/dashboard/conversation${batchId ? `?batch=${batchId}` : ''}`);
         }
         return;
       }
 
       // If user is not on conversation tab, navigate to the page that shows this turn's result
-      if (tab && tab !== 'conversation') {
-        const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
+      if (viewNow() !== 'conversation') {
+        const batchQ = batchId ? `?batch=${batchId}` : '';
         let navRoute: string | null = null;
         if (flow === 'C' || flow === 'B' || wm) {
           navRoute = `/dashboard/world-model${batchQ}`;
@@ -947,24 +1116,41 @@ export default function LeftPanel() {
           const base = getRouteForTools(toolsUsed);
           if (base) {
             const sep = base.includes('?') ? '&' : '?';
-            navRoute = activeBatchId ? `${base}${sep}batch=${activeBatchId}` : base;
+            navRoute = batchId ? `${base}${sep}batch=${batchId}` : base;
           }
         }
-        if (navRoute) navigate(navRoute);
+        // already there: keep the tab, the row and the scenario the user has open
+        if (navRoute && (wm || navRoute.split('?')[0] !== window.location.pathname)) navigate(navRoute);
       }
-    } catch (err: any) {
-      console.warn('Agent call error in LeftPanel:', err);
-      const detail = err?.response?.data?.detail || err?.message || 'Something went wrong. Please try again.';
-      addMessage({ role: 'ai', content: `Error: ${detail}` });
-      if (settings) {
-        updateConfigureStep({ submitting: false });
-        setPipelinePhase('configure');
+  };
+
+  // Back in a workspace whose answer arrived in the meantime
+  useEffect(() => {
+    const waiting = activeBatchId ? takeAnswer(activeBatchId) : undefined;
+    if (!waiting) return;
+    void (async () => {
+      await useStore.getState().loadDatasetDesign();
+      if (isOnScreen(activeBatchId)) await applyAnswer(activeBatchId, waiting.res, waiting.text, waiting.settings, true);
+      else keepAnswer(activeBatchId, waiting);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBatchId]);
+
+  // A message still marked as on its way without any work going on: the page was closed or reloaded
+  useEffect(() => {
+    for (const m of conversation) {
+      if (m.status === 'pending' && m.id && useTurn.getState().turn?.messageId !== m.id) {
+        setMessageStatus(activeBatchId, m.id, 'interrupted', 'The page was closed before the answer arrived. The work may still finish, so check your table before you ask again.');
       }
-    } finally {
-      setStreamingReply('');
-      setAgentActivity(null);
-      setIsOptimizing(false);
     }
+  }, [conversation, activeBatchId, setMessageStatus]);
+
+  const retryMessage = (msg: Message) => {
+    if (!msg.id || useTurn.getState().turn) return;
+    if (msg.content.startsWith('Uploading: ')) { fileInputRef.current?.click(); return; }
+    removeMessage(activeBatchId, msg.id);
+    if (msg.request?.optimizationSettings) { setPipelinePhase('optimise'); updateConfigureStep({ submitting: true }); }
+    void sendMessage(msg.retryText ?? msg.content, msg.request?.silent, { optimizationSettings: msg.request?.optimizationSettings, datasetAction: msg.request?.datasetAction });
   };
 
   // Configure step "Build world model" → submit settings through the agent.
@@ -972,7 +1158,7 @@ export default function LeftPanel() {
   useEffect(() => {
     const handleBuild = (e: Event) => {
       const s = (e as CustomEvent<OptimizationSettings>).detail;
-      if (!s) return;
+      if (!s || useTurn.getState().turn) return;
       const pct = (s.egr_value - 1) * 100;
       const lockedText = s.locked_labels.length
         ? `${s.locked_labels.length} row${s.locked_labels.length === 1 ? '' : 's'} locked`
@@ -1012,7 +1198,7 @@ export default function LeftPanel() {
     };
     window.addEventListener('advisor-send-message' as any, handleCustomPrompt);
     return () => window.removeEventListener('advisor-send-message' as any, handleCustomPrompt);
-  }, [activeBatchId, worldModels, latestForecast, egrTarget]);
+  });
 
   const isBannerActionDone = (actionType: string) => {
     if (actionType === 'upload-data') return screen > 2;
@@ -1024,8 +1210,11 @@ export default function LeftPanel() {
 
   // Auto scroll to bottom of the conversation thread
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversation, isOptimizing, streamingReply, agentActivity]);
+    // a conversation that was just opened starts at its end; after that new messages scroll into view
+    const opened = scrolledBatch.current !== activeBatchId;
+    threadEndRef.current?.scrollIntoView({ behavior: opened ? 'auto' : 'smooth', block: 'end' });
+    if (conversation.length > 0) scrolledBatch.current = activeBatchId;
+  }, [conversation, shownTurn, activeBatchId]);
 
   const handleSend = () => {
     if (!inputVal.trim() || isOptimizing) return;
@@ -1043,20 +1232,20 @@ export default function LeftPanel() {
 
   const handleBannerAction = (actionType: string) => {
     if (actionType === 'upload-data') {
-      navigate('/dashboard/blueprint/general');
+      fileInputRef.current?.click();
     } else if (actionType === 'build-world-model') {
-      navigate('/dashboard/ecr-build/dimensions');
+      go('structure');
     } else if (actionType === 'run-optimisation') {
-      setIsOptimizing(true);
+      beginTurn(activeBatchId);
       runOptimisation(() => {
-        setIsOptimizing(false);
-        navigate('/dashboard/workspace/summary');
+        endTurn();
+        go('results');
       });
     } else if (actionType === 'run-scenario-b') {
-      setIsOptimizing(true);
+      beginTurn(activeBatchId);
       runScenarioB(() => {
-        setIsOptimizing(false);
-        navigate('/dashboard/world-model');
+        endTurn();
+        go('results');
       });
     }
   };
@@ -1064,6 +1253,18 @@ export default function LeftPanel() {
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    await ingestFile(file);
+  };
+
+  const ingestFile = async (file: File, announce = true): Promise<FileRow[] | null> => {
+    if (useTurn.getState().turn) return null;
+    let fileRows: FileRow[] | null = null;
+    // A workspace with an approved table design takes files through the agent so they
+    // are matched into the design (same as "Upload my data file" in the data step)
+    if (useStore.getState().datasetDesign?.status === 'approved') {
+      await uploadIntoPipeline(file);
+      return null;
+    }
 
     // Capture existing web benchmark data BEFORE clearing state
     const existingWebTable = useStore.getState().workspaceTable;
@@ -1071,30 +1272,42 @@ export default function LeftPanel() {
       r => typeof r.id === 'string' && r.id.startsWith('web_')
     ) ?? false;
 
+    const batchId = useStore.getState().activeBatchId;
+    const id = announce ? crypto.randomUUID() : null;
+    beginTurn(batchId, id);
+    setActivity(`Uploading ${file.name}…`);
+    if (id) addMessage({ role: 'user', id, status: 'pending', content: `Uploading: ${file.name}` });
     try {
-      setIsOptimizing(true);
-      useStore.setState({
-        worldModels: [],
-        optimisationResult: null,
-        scenarios: [],
-        visualTable: {
-          years: { historical: [], projected: [] },
-          growthMultiplier: 1.0,
-          activeScenarioName: `Ingesting ${file.name}...`,
-          rows: [],
-        },
-        workspaceTable: null,
-      });
-
-      let parsedRows: Record<string, any>[] = [];
-      try {
-        const text = await file.text();
-        parsedRows = parseCsvString(text);
-      } catch (parseErr) {
-        console.warn('Client CSV parse notice:', parseErr);
+      // upload first: if the file cannot be read, what is on screen stays as it is
+      const { rows: parsedRows, rowCount, columnCount: colCount } = await uploadTable(file, batchId);
+      fileRows = parsedRows;
+      turnDelivered();
+      settleMessage(batchId);
+      const loaded = parsedRows.length
+        ? `I loaded **${file.name}**: ${rowCount} rows and ${colCount} columns. They are in your table now.\n\nAsk what stands out, or tell me the growth you want to reach.`
+        : `I saved **${file.name}**. It holds text and no table, so your table has not changed. Ask me about it, or tell me what to build from it.`;
+      if (!isHere(batchId)) {
+        addMessageTo(batchId, { role: 'ai', content: loaded });
+        tellElsewhere(batchId, `${file.name} is loaded`);
+        return fileRows;
       }
+      setActivity('Adding it to your table…');
 
-      const res = await api.uploadFile(file);
+      // a text without a table only adds to what the advisor knows
+      if (parsedRows.length) {
+        useStore.setState({
+          worldModels: [],
+          optimisationResult: null,
+          scenarios: [],
+          visualTable: {
+            years: { historical: [], projected: [] },
+            growthMultiplier: 1.0,
+            activeScenarioName: `Ingesting ${file.name}...`,
+            rows: [],
+          },
+          workspaceTable: null,
+        });
+      }
 
       if (syncBackendState) {
         await syncBackendState();
@@ -1109,7 +1322,7 @@ export default function LeftPanel() {
           setWorkspaceTable(mergeWebTableWithFileData(existingWebTable, parsedRows, file.name));
         } else {
           // No web data — build a standalone file workspace table
-          const keys = Object.keys(parsedRows[0]);
+          const keys = columnsOf(parsedRows[0]);
           const itemKey = keys.find(k => ['item', 'period', 'quarter', 'year', 'date', 'region', 'segment', 'metric', 'indicator', 'name'].includes(k.toLowerCase())) || keys[0];
           const valKeys = keys.filter(k => k !== itemKey);
           const safeBase = file.name.replace(/[^a-z0-9]/gi, '_').replace(/\.[^.]+$/, '').toLowerCase();
@@ -1143,355 +1356,388 @@ export default function LeftPanel() {
 
       setTableWorkspaceViewMode('grid');
 
-      const rowCount = res?.data?.row_count || parsedRows.length;
-      const colCount = res?.data?.column_count || (parsedRows[0] ? Object.keys(parsedRows[0]).length : 0);
-
-      const aiReply = `# Dataset Ingested: ${file.name} ✓\n\nI have loaded **${file.name}** (${rowCount} records, ${colCount} data dimensions) into your live workspace.\n\n- **Zero Leftover Data**: Workspace initialized from your uploaded file.\n- **Metrics**: Formatted by categories and time periods.\n\n### Recommended Actions:\n- Ask *"What do you think?"* to review top drivers.\n- Ask *"What if growth shifts +5%?"* to test expansion assumptions.`;
-
       addMessage({
         role: 'ai',
-        content: aiReply,
-        chips: [
+        content: loaded,
+        chips: !parsedRows.length ? [] : [
           `Forecast +5%`,
           `Optimize +10%`,
           `Forecast -5%`,
           `What do you think?`,
         ],
       });
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail || err?.message || 'File upload failed';
-      addMessage({
-        role: 'ai',
-        content: `File upload notice: ${detail}`,
-      });
+    } catch (err) {
+      const note = `I could not read ${file.name}. ${failureText(err)}`;
+      if (id) failTurn(batchId, note, false, '', undefined);
+      else addMessageTo(batchId, { role: 'ai', content: note });
     } finally {
-      setIsOptimizing(false);
+      endTurn();
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+    return fileRows;
   };
 
   const isThinking = conversation.some((m) => m.isTyping) || isOptimizing;
+  const isThinkingHere = isThinking && (!turn || turnHere);
+  const elsewhere = useStore(s => (turn && !turnHere ? s.batches.find(b => b.id === turn.batchId)?.name ?? 'another workspace' : null));
 
   // Next step navigation target
+  // One shortcut in the chat header to the most useful next view (the rail has all of them)
   const getNextStepInfo = (): { label: string; target: string } | null => {
+    const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
     if (!tab || tab === 'conversation') {
-      // The workflow happens here; only point elsewhere once there are results to see
-      const batchQ = activeBatchId ? `?batch=${activeBatchId}` : '';
-      if (scenarioCount > 0) return { label: 'Scenarios', target: `/dashboard/scenarios${batchQ}` };
-      if (dataRows > 0) return { label: 'Dimensions', target: `/dashboard/dimensions${batchQ}` };
+      if (scenarioCount > 0) return { label: 'Results', target: `/dashboard/world-model${batchQ}` };
       return null;
     }
-    if (tab === 'dimensions' || tab === 'blueprint' || tab === 'ecr-build' || tab === 'ecr-batch') {
-      return {
-        label: 'Scenarios',
-        target: `/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-      };
-    }
-    if (tab === 'scenarios' || tab === 'ips-engine') {
-      return {
-        label: 'World Model',
-        target: `/dashboard/world-model${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-      };
-    }
-    return {
-      label: 'Conversation',
-      target: `/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`,
-    };
+    if (tab === 'world-model' && scenarioCount > 1) return { label: 'Scenarios', target: `/dashboard/learning${batchQ}` };
+    return { label: 'Table', target: `/dashboard/conversation${batchQ}` };
   };
 
   const nextStep = getNextStepInfo();
 
+  // Share "the advisor is working" with the shell (status pill, chat rail dot)
+  const setUiBusy = useUi(s => s.setBusy);
+  useEffect(() => { setUiBusy(isThinking || isStreaming); return () => setUiBusy(false); }, [isThinking, isStreaming, setUiBusy]);
+
+  const clearConversation = useCallback(() => {
+    // a reply still being written is not restored: its turn would never finish
+    const before = useStore.getState().conversation.filter(m => !m.isTyping);
+    if (!before.length) return;
+    const history = historyRef.current;
+    const batch = useStore.getState().activeBatchId;
+    useStore.setState({ conversation: [] });
+    historyRef.current = [];
+    toast('Conversation cleared', {
+      action: {
+        label: 'Undo',
+        fn: () => {
+          // only into the same workspace, and keep anything said since
+          if (useStore.getState().activeBatchId !== batch) return;
+          useStore.setState({ conversation: [...before, ...useStore.getState().conversation] });
+          historyRef.current = [...history, ...historyRef.current];
+        },
+      },
+    });
+  }, []);
+
+  // Top bar → More → Clear conversation
+  useEffect(() => {
+    window.addEventListener(RESET_CONVERSATION_EVENT, clearConversation);
+    return () => window.removeEventListener(RESET_CONVERSATION_EVENT, clearConversation);
+  }, [clearConversation]);
+
+  // Other views open the file picker or the question where the values come from
+  useEffect(() => {
+    const onPick = () => fileInputRef.current?.click();
+    const onChoose = () => { setDataReopened(true); setShowDataSourceModal(true); };
+    window.addEventListener(PICK_FILE_EVENT, onPick);
+    window.addEventListener(CHOOSE_DATA_EVENT, onChoose);
+    return () => {
+      window.removeEventListener(PICK_FILE_EVENT, onPick);
+      window.removeEventListener(CHOOSE_DATA_EVENT, onChoose);
+    };
+  }, []);
+
+  // Start screen hands over a first question and/or file for the new workspace
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current || !activeBatchId) return;
+    const pending = takePendingStart(activeBatchId);
+    if (!pending) return;
+    startedRef.current = true;
+    void (async () => {
+      const rows = pending.file ? await ingestFile(pending.file, false) : null;
+      // the reason is already in the conversation; the question still goes ahead
+      const arrived = pending.file && rows ? pending.file : null;
+      if (pending.file && !arrived && !pending.question) return;
+      // tell the assistant the file is already in the workspace so it shapes the table from it
+      const q = pending.question || (pending.file ? 'Build my table from the attached file' : '');
+      let note = '';
+      if (arrived && rows) {
+        note = `\n\nI attached ${arrived.name}; it is already uploaded to this workspace. ${rows.length ? 'Use its rows and periods.' : 'It is a text, so base the table on what it says.'}`;
+        // spell out the shape so the table is designed to match the file
+        const cols = rows.length ? columnsOf(rows[0]) : [];
+        if (cols.length) {
+          note += `\nColumns: ${cols.join(', ')}.`;
+          // the values too when the file is small, so the table starts from them instead of estimates
+          const small = rows.length * cols.length <= 400;
+          const list = rows.slice(0, small ? rows.length : 25).map(r => (small ? cols.map(c => `${r[c] ?? ''}`).join(', ') : `${r[cols[0]] ?? ''}`)).filter(Boolean);
+          if (list.length) note += small ? `\nRows:\n${list.join('\n')}\nThese come from the file, so enter them as estimates: the file itself is matched in once the table is approved.` : `\nRows (${cols[0]}): ${list.join(', ')}${rows.length > list.length ? ', …' : ''}.`;
+        }
+      }
+      if (q) await sendMessage(q + note);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBatchId]);
+
+  const [copied, setCopied] = useState<number | null>(null);
+  // Floating reply card (chat closed): hidden until the next reply arrives
+  const [hiddenReply, setHiddenReply] = useState<string | null>(null);
+  // The reply card is for answers given while the page is open, not for the last one of an earlier visit
+  const [talked, setTalked] = useState(false);
+  if (isThinkingHere && !talked) setTalked(true);
+  const copyMessage = (idx: number, text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopied(idx);
+    setTimeout(() => setCopied(c => (c === idx ? null : c)), 1400);
+  };
+
+  // The panel slides out before it is hidden; focus mode hides the panel and the floating box
+  const open = leftSidebarOpen && !hidden;
+  const panel = usePresence(open || null, 240);
+  const entering = useReopened(open);
+
+  // Latest finished reply, shown above the floating composer while the panel is closed
+  let lastReplyIdx = -1;
+  for (let i = conversation.length - 1; i >= 0; i--) {
+    if (conversation[i].role === 'ai' && !conversation[i].isTyping) { lastReplyIdx = i; break; }
+  }
+  const lastReply = conversation[lastReplyIdx]?.content ?? '';
+  // what is being answered, for when the conversation is closed
+  const question = userMessageText(conversation.find(m => m.id && m.id === shownTurn?.messageId)?.content ?? '').split('\n')[0];
+  const writing = streamingText(shownTurn?.text ?? '');
+  const last = conversation[conversation.length - 1];
+  // its answer is in the conversation already; only the pages are still being brought up to date
+  const answered = !!shownTurn?.messageId && conversation.some(m => m.id === shownTurn.messageId && !m.status) && last?.role === 'ai';
+  const unanswered = last?.status === 'failed' || last?.status === 'interrupted' ? last : null;
+  const floatingReply = writing || (talked && lastReply !== hiddenReply ? lastReply : '');
+  const float = usePresence((!leftSidebarOpen && !hidden) || null, 200);
+  const reply = usePresence(floatingReply || isThinkingHere || unanswered ? { text: isThinkingHere && !writing && !answered ? '' : floatingReply, unanswered } : null, 200, (a, b) => a.text === b.text && a.unanswered === b.unanswered);
+
+  const asideClass = `v-aside ${panel.closing ? 'closing' : entering ? 'entering' : ''} fixed lg:static top-[52px] lg:top-0 bottom-0 left-0 z-40 w-[360px] xl:w-[400px] max-w-[88vw] lg:h-full bg-white border-r border-line flex flex-col isolate shrink-0 transition-transform duration-300 ease-out ${
+    open ? 'translate-x-0 shadow-[var(--sh2)] lg:shadow-none' : `-translate-x-full lg:translate-x-0 ${panel.closing ? '' : 'lg:hidden'}`
+  }`;
+
+  // Tell the page how much room the input and the suggestions take
+  const floatBase = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setFloatBase(el.offsetHeight));
+    ro.observe(el);
+    return () => { ro.disconnect(); setFloatBase(0); };
+  }, []);
+
   if (selectedProvenanceMetric !== null) {
     return (
-      <aside className={`fixed lg:static top-13 lg:top-0 left-0 z-40 w-[340px] sm:w-[380px] md:w-[420px] xl:w-[460px] 2xl:w-[500px] max-w-[85vw] h-full bg-white border-r border-warm-border/50 flex flex-col justify-between isolate shrink-0 font-sans transition-transform duration-300 ease-in-out ${
-        leftSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-      }`}>
+      <aside className={asideClass}>
         <ProvenanceInspector />
       </aside>
     );
   }
 
-  return (
-    <aside className={`fixed lg:static top-13 lg:top-0 left-0 z-40 w-[340px] sm:w-[380px] md:w-[420px] xl:w-[460px] 2xl:w-[500px] max-w-[85vw] h-full bg-white border-r border-warm-border/50 flex flex-col justify-between isolate shrink-0 font-sans transition-transform duration-300 ease-in-out shadow-sm ${
-      leftSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-    }`}>
-      {/* Header Matching Screenshot 2 */}
-      <div className="h-13 border-b border-warm-border/50 px-4 sm:px-5 flex items-center justify-between bg-white/95 backdrop-blur-sm shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-2xs">
-            <Bot className="h-4.5 w-4.5 text-[#FF5A1F]" />
-          </div>
-          <div>
-            <span className="text-[13px] font-bold text-warm-text block leading-tight">
-              Inferalytics Advisor
-            </span>
-            <span className="text-[10px] text-warm-muted font-mono font-medium">
-              Live Advisory Session
-            </span>
-          </div>
-        </div>
+  // Goal shortcuts only make sense once the table holds data the engine can use
+  const canRunGoals = scenarioCount > 0 || livePhase === 'configure' || livePhase === 'result';
+  const suggestions = canRunGoals ? ['Forecast +5%', 'Optimize +10%', 'Forecast -5%', 'Recommend'] : [];
 
-        <div className="flex items-center gap-1.5">
-          {nextStep && (
-            <button
-              onClick={() => navigate(nextStep.target)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF2EE] hover:bg-[#FFE5DC] text-[#FF5A1F] text-[11px] font-bold border border-[#FFD4C5] transition-all cursor-pointer shadow-2xs"
-              title={`View ${nextStep.label}`}
-            >
-              <span>{nextStep.label}</span>
-              <ArrowRight className="h-3 w-3" />
+  const chips = suggestions.length > 0 && <div className="flex flex-wrap gap-1.5">
+          {suggestions.map(chip => (
+            <button key={chip} className="v-chip" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={() => void sendMessage(chip)} disabled={isThinking}>
+              {chip}
             </button>
-          )}
+          ))}
+        </div>;
+
+  // `live` is false for the copy that is fading out
+  const renderComposer = (live: boolean) => (
+        <div className={`border border-line rounded-[10px] bg-white focus-within:border-[#B9CCEA] focus-within:shadow-[var(--sh3)] transition-all flex items-end gap-1 p-1.5 pl-1 ${leftSidebarOpen ? '' : 'shadow-[var(--sh2)]'}`}>
           <button
-            onClick={() => {
-              useStore.setState({
-                conversation: [],
-                workspaceTable: null,
-                visualTable: {
-                  years: { historical: [], projected: [] },
-                  growthMultiplier: 1.0,
-                  activeScenarioName: 'Baseline Model',
-                  rows: [],
-                },
-                worldModels: [],
-              });
-              historyRef.current = [];
-              resetTableData();
-            }}
-            className="p-1.5 rounded-lg hover:bg-warm-bg text-warm-muted hover:text-warm-text transition-colors cursor-pointer"
-            title="Reset conversation"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Message Thread */}
-      <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3.5 custom-scrollbar min-h-0 bg-[#FCFBF9]">
-        {conversation.length === 0 && (
-          <div className="flex flex-col gap-3 my-auto text-center py-6 px-2">
-            <div className="h-10 w-10 rounded-2xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center mx-auto shadow-2xs">
-              <Sparkles className="h-5 w-5 text-[#FF5A1F]" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-[14px] font-bold text-warm-text">
-                How can I help you today?
-              </span>
-              <span className="text-[12px] text-warm-muted leading-relaxed max-w-xs mx-auto">
-                Ask a question, request scenario projections, or attach a dataset to begin.
-              </span>
-            </div>
-          </div>
-        )}
-
-        {conversation.map((msg, idx) => {
-          const isAI = msg.role === 'ai';
-          return (
-            <div
-              key={idx}
-              className={`flex flex-col gap-1 max-w-[94%] animate-float-up ${
-                isAI ? 'self-start' : 'self-end'
-              }`}
-            >
-              {msg.isTyping ? (
-                <div className="bg-white border border-warm-border px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '0ms' }} />
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '150ms' }} />
-                  <span className="h-1.5 w-1.5 bg-[#FF5A1F] rounded-full animate-typing-dot" style={{ animationDelay: '300ms' }} />
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {!isAI && (
-                    <span className="text-[10px] font-bold text-warm-muted uppercase tracking-wider font-mono text-right pr-1">
-                      {displayName}
-                    </span>
-                  )}
-                  <div
-                    className={`group relative px-3.5 py-3 text-[12.5px] leading-relaxed shadow-xs border select-text selection:bg-[#FF5A1F] selection:text-white max-w-full overflow-hidden ${
-                      isAI
-                        ? 'bg-[#FAF9F7] border-warm-border text-warm-text rounded-2xl rounded-tl-sm'
-                        : 'bg-[#1A1918] border-[#1A1918] text-white rounded-2xl rounded-tr-sm shadow-sm'
-                    }`}
-                  >
-                    {/* Copy Button on Hover */}
-                    <button
-                      onClick={() => navigator.clipboard.writeText(msg.content || '')}
-                      title="Copy message"
-                      className={`absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md text-[10px] font-sans flex items-center gap-1 shadow-xs cursor-pointer ${
-                        isAI ? 'bg-white hover:bg-warm-bg text-warm-muted hover:text-warm-text border border-warm-border/60' : 'bg-white/10 hover:bg-white/20 text-white/80'
-                      }`}
-                    >
-                      <span>Copy</span>
-                    </button>
-
-                    {renderFormattedText(msg.content, !isAI)}
-
-                    {/* Suggestion Chips */}
-                    {isAI && msg.chips && msg.chips.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2.5 pt-2.5 border-t border-warm-border/50">
-                        {msg.chips.map((chip, cIdx) => (
-                          <button
-                            key={cIdx}
-                            onClick={() => void sendMessage(chip.replace(/^\+\s*/, ''))}
-                            className="px-2.5 py-1 rounded-full bg-white hover:bg-[#FFF2EE] text-warm-text hover:text-[#FF5A1F] text-[11px] font-medium transition-colors cursor-pointer border border-warm-border hover:border-[#FFD4C5] shadow-2xs"
-                          >
-                            + {chip.replace(/^\+\s*/, '')}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Action Confirmation Banner */}
-                    {isAI && msg.banner && (() => {
-                      const isDone = isBannerActionDone(msg.banner.actionType);
-                      return (
-                        <div className={`mt-2.5 p-2.5 border rounded-xl flex flex-col gap-2 shadow-sm transition-all ${
-                          isDone ? 'bg-secondary/40 border-warm-border/60 opacity-75' : 'bg-sage-light border-sage-border'
-                        }`}>
-                          <span className="text-[11px] font-semibold text-warm-text">
-                            {msg.banner.label}
-                          </span>
-                          <button
-                            onClick={() => handleBannerAction(msg.banner!.actionType)}
-                            disabled={isThinking || isDone}
-                            className={`w-full py-1.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all ${
-                              isDone
-                                ? 'bg-warm-bg border border-warm-border text-warm-muted cursor-not-allowed'
-                                : 'bg-sage hover:bg-sage/90 text-white cursor-pointer'
-                            }`}
-                          >
-                            {isThinking && !isDone ? (
-                              <RefreshCw className="h-3 w-3 animate-spin" />
-                            ) : null}
-                            {isDone ? `✓ ${msg.banner.buttonText.replace(' →', '')} Executed` : msg.banner.buttonText}
-                          </button>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {/* Animated Thinking Bubble */}
-        {isStreaming && (
-          <div className="flex flex-col gap-1 max-w-[90%] self-start animate-float-up">
-            <div className="px-3.5 py-2.5 bg-[#FFF2EE] border border-[#FFD4C5] rounded-2xl rounded-tl-sm shadow-2xs flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 text-[#FF5A1F] animate-spin shrink-0" />
-              <span className="text-[12px] font-medium text-[#FF5A1F]">Fetching benchmarks live…</span>
-            </div>
-          </div>
-        )}
-        {/* Live streamed reply */}
-        {streamingReply && (
-          <div className="flex flex-col gap-1 max-w-[94%] self-start">
-            <div className="px-3.5 py-3 text-[12.5px] leading-relaxed shadow-xs border select-text max-w-full overflow-hidden bg-[#FAF9F7] border-warm-border text-warm-text rounded-2xl rounded-tl-sm">
-              {renderFormattedText(streamingReply, false)}
-            </div>
-          </div>
-        )}
-        {isThinking && !streamingReply && (
-          <div className="flex flex-col gap-1 max-w-[90%] self-start animate-float-up">
-            <div className="px-3.5 py-2.5 bg-[#FAF9F7] border border-warm-border text-warm-text rounded-2xl rounded-tl-sm shadow-2xs flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 text-[#FF5A1F] animate-spin shrink-0" />
-              <span className="text-[12px] font-medium text-warm-muted">{agentActivity ?? 'AI is processing request...'}</span>
-            </div>
-          </div>
-        )}
-
-        <div ref={threadEndRef} />
-      </div>
-
-      {/* Quick Suggestion Chips */}
-      <div className="px-3.5 py-2 border-t border-warm-border/50 bg-white flex flex-wrap items-center gap-1.5 shrink-0">
-        <span className="text-[10px] font-bold text-warm-muted uppercase mr-1 font-mono">Ask AI:</span>
-        {[
-          'Forecast +5%',
-          'Optimize +10%',
-          'Forecast -5%',
-          'Recommend',
-          'Reset',
-        ].map((chip) => (
-          <button
-            key={chip}
-            onClick={() => void sendMessage(chip)}
+            type="button"
+            className="v-ib sm"
+            onClick={() => fileInputRef.current?.click()}
             disabled={isThinking}
-            className="px-2.5 py-1 rounded-full bg-[#FAF9F7] hover:bg-[#FFF2EE] border border-warm-border text-[11px] font-medium text-warm-text hover:text-[#FF5A1F] hover:border-[#FFD4C5] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+            title="Attach CSV, Excel or JSON"
+            aria-label="Attach a data file"
           >
-            {chip}
+            <Paperclip />
           </button>
-        ))}
-      </div>
-
-      {/* Hidden File Input */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileUpload}
-        accept=".csv,.xlsx,.xls,.docx,.doc,.json"
-        className="hidden"
-      />
-
-      {/* Input Composer */}
-      <div className="p-3 border-t border-warm-border/50 bg-white shrink-0">
-        <div className="relative border border-warm-border bg-[#FAF9F7]/70 rounded-xl shadow-2xs focus-within:ring-2 focus-within:ring-[#FF5A1F]/30 focus-within:border-[#FF5A1F] focus-within:bg-white transition-all overflow-hidden flex flex-col justify-between min-h-[70px]">
           <textarea
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isThinking}
-            placeholder="Ask a question or test 'what-if'..."
-            className="w-full px-3 py-2 text-[12.5px] text-warm-text bg-transparent placeholder-warm-muted/70 border-none outline-none focus:ring-0 resize-none max-h-16 disabled:opacity-50 font-sans"
+            rows={1}
+            placeholder={elsewhere ? `Still answering in “${elsewhere}”…` : isThinking ? 'Working on it…' : 'Ask, or describe a change…'}
+            aria-label="Message"
+            data-testid={live ? 'composer' : undefined}
+            className="flex-1 min-w-0 border-0 resize-none bg-transparent text-[14px] leading-[1.45] text-ink placeholder:text-faint outline-none py-1.5 max-h-36 field-sizing-content disabled:opacity-60"
           />
-          <div className="px-2.5 pb-1.5 flex justify-between items-center bg-transparent">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isThinking}
-                className="p-1 rounded-lg text-warm-muted hover:text-warm-text hover:bg-warm-bg transition-colors cursor-pointer disabled:opacity-50"
-                title="Attach CSV, Excel, or JSON data"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-              </button>
-              <span className="text-[9px] text-warm-muted/70 font-mono font-medium">
-                ⏎ to send · ⇧⏎ for new line
-              </span>
-            </div>
-            <button
-              onClick={handleSend}
-              disabled={!inputVal.trim() || isThinking}
-              className={`h-6.5 w-6.5 rounded-lg flex items-center justify-center transition-all shadow-xs ${
-                inputVal.trim() && !isThinking
-                  ? 'bg-[#FF5A1F] text-white hover:opacity-90 cursor-pointer'
-                  : 'bg-warm-bg text-warm-muted pointer-events-none'
-              }`}
-            >
-              {isThinking ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
+          <button
+            onClick={handleSend}
+            disabled={!inputVal.trim() || isThinking}
+            className="v-btn primary sm !w-8 !px-0"
+            aria-label="Send"
+            data-testid={live ? 'send' : undefined}
+          >
+            {isThinking ? <Loader2 className="animate-spin" /> : <Send />}
+          </button>
         </div>
+  );
+
+  const floating = float.shown && (
+    <div className={`v-float ${float.closing ? 'closing' : ''}`} inert={float.closing} data-testid={float.closing ? undefined : 'floating-composer'}>
+      {reply.shown && (
+        <FloatingReply
+          key={conversation.filter(m => m.role === 'user').length}
+          closing={reply.closing}
+          onOpenChat={() => setLeftSidebarOpen(true)}
+          footer={isThinkingHere && reply.shown.text ? <TurnLine /> : undefined}
+          onHide={!isThinking && lastReplyIdx >= 0 ? () => setHiddenReply(lastReply) : undefined}
+        >
+          {reply.shown.unanswered
+            ? <MessageStatus msg={reply.shown.unanswered} onRetry={() => retryMessage(reply.shown!.unanswered!)} disabled={isThinking} />
+            : reply.shown.text
+              ? renderFormattedText(reply.shown.text, false)
+              : (
+                <span className="flex flex-col gap-1">
+                  {question && <span className="truncate font-medium text-ink" data-testid="floating-question">{question}</span>}
+                  <TurnLine />
+                </span>
+              )}
+        </FloatingReply>
+      )}
+      <div ref={floatBase} className="v-float-base">
+        {chips}
+        {renderComposer(!float.closing)}
       </div>
-      <input
-        ref={pipelineFileRef}
-        type="file"
-        accept=".csv,.xlsx,.xls,.json"
-        className="hidden"
-        onChange={handlePipelineFileInput}
-      />
+    </div>
+  );
+
+  return (
+    <>
+    <aside className={asideClass} aria-label="Conversation" data-testid="conversation">
+      {/* Header */}
+      <div className="h-[50px] shrink-0 flex items-center gap-1.5 pl-4 pr-2 border-b border-line2">
+        <b className="flex-1 text-[14px] text-ink">Conversation</b>
+        {nextStep && (
+          <button className="v-btn ghost sm" onClick={() => navigate(nextStep.target)} title={`Open ${nextStep.label}`}>
+            {nextStep.label}<ArrowRight />
+          </button>
+        )}
+        <button
+          className="v-ib sm"
+          title="Clear conversation (the table stays)"
+          aria-label="Clear conversation"
+          onClick={clearConversation}
+        >
+          <Trash2 />
+        </button>
+        <button className="v-ib sm" title="Hide (Ctrl+.)" aria-label="Hide conversation" onClick={() => setLeftSidebarOpen(false)} data-testid="chat-hide">
+          <PanelLeftClose />
+        </button>
+      </div>
+
+      {/* Thread */}
+      <div className="flex-1 overflow-y-auto px-4 pt-4 pb-2 flex flex-col gap-4 custom-scrollbar min-h-0" aria-live="polite">
+        {conversation.length === 0 && (
+          <div className="v-fade-in my-auto text-center px-4 py-8 flex flex-col items-center gap-2">
+            <img src="/brand/inferalytics-icon.svg" alt="" className="w-9 h-9 mb-1" />
+            <div className="text-[15px] font-semibold text-ink">What do you want to work out?</div>
+            <div className="text-[13px] text-ink-muted max-w-[280px]">Describe a decision or a plan. I'll sketch the table while we talk.</div>
+          </div>
+        )}
+
+        {conversation.map((msg, idx) => {
+          const isAI = msg.role === 'ai';
+          if (msg.isTyping) {
+            return (
+              <div key={idx} className="v-msg-a">
+                <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+                <div className="mb flex items-center gap-1 pt-2">
+                  {[0, 150, 300].map(d => <span key={d} className="h-1.5 w-1.5 bg-blue rounded-full animate-typing-dot" style={{ animationDelay: `${d}ms` }} />)}
+                </div>
+              </div>
+            );
+          }
+          if (!isAI) {
+            return (
+              <React.Fragment key={msg.id ?? idx}>
+                <div className="v-msg-u select-text">{renderFormattedText(userMessageText(msg.content), false)}</div>
+                <MessageStatus msg={msg} onRetry={() => retryMessage(msg)} disabled={isThinking} />
+              </React.Fragment>
+            );
+          }
+          if (msg.status) return <MessageStatus key={msg.id ?? idx} msg={msg} onRetry={() => retryMessage(msg)} disabled={isThinking} />;
+          return (
+            <div key={idx} className="v-msg-a group">
+              <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+              <div className="mb select-text">
+                {renderFormattedText(msg.content, false)}
+
+                {msg.chips && msg.chips.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    {msg.chips.map((chip, cIdx) => (
+                      <button key={cIdx} className="v-chip" style={{ height: 30, fontSize: 12.5 }} onClick={() => void sendMessage(chip.replace(/^\+\s*/, ''))}>
+                        {chip.replace(/^\+\s*/, '')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {msg.banner && (() => {
+                  const isDone = isBannerActionDone(msg.banner.actionType);
+                  return (
+                    <div className="mt-2.5 p-3 border border-line rounded-[10px] bg-page flex flex-col gap-2">
+                      <span className="text-[12.5px] font-semibold text-ink">{msg.banner.label}</span>
+                      <button
+                        onClick={() => handleBannerAction(msg.banner!.actionType)}
+                        disabled={isThinking || isDone}
+                        className={`v-btn sm ${isDone ? 'sec' : 'primary'}`}
+                      >
+                        {isThinking && !isDone && <span className="v-spin" />}
+                        {isDone ? `Done: ${msg.banner.buttonText.replace(' →', '')}` : msg.banner.buttonText}
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+              <button
+                className="v-ib sm absolute -right-1.5 -top-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                title="Copy"
+                aria-label="Copy message"
+                onClick={() => copyMessage(idx, msg.content || '')}
+              >
+                {copied === idx ? <CheckIcon /> : <Copy />}
+              </button>
+            </div>
+          );
+        })}
+
+        {isStreaming && (
+          <div className="v-msg-a">
+            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+            <div className="mb flex items-center gap-2 text-ink-muted pt-1"><span className="v-spin" />Researching figures on the web…</div>
+          </div>
+        )}
+        {writing && (
+          <div className="v-msg-a">
+            <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
+            <div className="mb select-text">{renderFormattedText(writing, false)}</div>
+          </div>
+        )}
+        {shownTurn && <TurnStatus brief={!!writing || answered} />}
+
+        <div ref={threadEndRef} />
+      </div>
+
+      {/* Footer: suggestions + composer */}
+      <div className="shrink-0 px-3 pb-3 pt-2 flex flex-col gap-2">
+        {panel.shown && chips}
+        <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv,.xlsx,.xls,.docx,.doc,.json" className="hidden" />
+
+        {panel.shown && renderComposer(open)}
+      </div>
+
+      <input ref={pipelineFileRef} type="file" accept=".csv,.xlsx,.xls,.json" className="hidden" onChange={handlePipelineFileInput} />
       {showDataSourceModal && (
         <DataSourceModal
           onYes={handleModalYes}
           onNo={handleModalNo}
           onEstimates={datasetDesign?.status === 'approved' ? handleModalEstimates : undefined}
+          estimated={estimatedCells}
+          onClose={dataReopened ? () => setShowDataSourceModal(false) : undefined}
         />
       )}
     </aside>
+    {floating}
+    </>
   );
 }

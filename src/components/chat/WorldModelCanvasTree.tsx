@@ -15,7 +15,7 @@ import { directBezier } from '../layout/panels/bezierUtils';
 import type { WorldModelTreeType, MacroCategory, TreeCategory, DataPoint } from '../../types/api';
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
-const ACCENT = { root: '#FF5A1F', macro: '#8EA885', cat: '#EA580C' };
+const ACCENT = { root: '#0E6BD8', macro: '#0F7F4B', cat: '#B25E00' };
 const GREEN  = '#16A34A';
 const RED    = '#EF4444';
 
@@ -89,7 +89,7 @@ function KpiCard({ label, value, sub, accent, large }: {
     <div className="flex flex-col gap-1 px-5 py-4 bg-white border border-warm-border/50 rounded-2xl">
       <div className="text-[10px] text-warm-muted font-semibold uppercase tracking-wider">{label}</div>
       <div className={`font-black leading-none ${large ? 'text-[28px]' : 'text-[22px]'}`}
-        style={{ color: accent ?? '#2C2B29' }}>
+        style={{ color: accent ?? '#0D1640' }}>
         {value}
       </div>
       {sub && <div className="text-[10px] text-warm-muted mt-0.5">{sub}</div>}
@@ -157,13 +157,13 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
             <SectionHead title="EGR Contribution by Group" />
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={barData} layout="vertical" margin={{ top: 0, right: 56, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#EFECE8" />
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E9EEF6" />
+                <XAxis type="number" tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#2C2B29', fontWeight: 600 }}
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#0D1640', fontWeight: 600 }}
                   width={90} axisLine={false} tickLine={false} />
                 <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="egr" radius={[0, 4, 4, 0]} label={{ position: 'right', fontSize: 9, fill: '#7E7770',
+                <Bar dataKey="egr" radius={[0, 4, 4, 0]} label={{ position: 'right', fontSize: 9, fill: '#4A5677',
                   formatter: ((_: any, entry: any) => entry?.payload?.raw ?? '') as any }}>
                   {barData.map((d, i) => <Cell key={i} fill={d.color} fillOpacity={0.8} />)}
                 </Bar>
@@ -178,20 +178,20 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
               <AreaChart data={areaData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gOrig" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#EFECE8" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#EFECE8" stopOpacity={0.1} />
+                    <stop offset="5%"  stopColor="#E9EEF6" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="#E9EEF6" stopOpacity={0.1} />
                   </linearGradient>
                   <linearGradient id="gFinal" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%"  stopColor={ACCENT.root} stopOpacity={0.4} />
                     <stop offset="95%" stopColor={ACCENT.root} stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" />
-                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" />
+                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v} />
                 <Tooltip content={<ChartTooltip />} />
-                <Area type="monotone" dataKey="Original" stroke="#C8C3BC" fill="url(#gOrig)" strokeWidth={1.5} />
+                <Area type="monotone" dataKey="Original" stroke="#B9C4D8" fill="url(#gOrig)" strokeWidth={1.5} />
                 <Area type="monotone" dataKey="Final"    stroke={ACCENT.root} fill="url(#gFinal)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
@@ -263,14 +263,14 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
             <SectionHead title={`EGR by ${catField}`} />
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={barData} layout="vertical" margin={{ top: 0, right: 56, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#EFECE8" />
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E9EEF6" />
+                <XAxis type="number" tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#2C2B29', fontWeight: 600 }}
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#0D1640', fontWeight: 600 }}
                   width={90} axisLine={false} tickLine={false} />
                 <Tooltip content={<ChartTooltip />} />
                 <Bar dataKey="egr" radius={[0, 4, 4, 0]}
-                  label={{ position: 'right', fontSize: 9, fill: '#7E7770',
+                  label={{ position: 'right', fontSize: 9, fill: '#4A5677',
                     formatter: ((_: any, entry: any) => entry?.payload?.raw ?? '') as any }}>
                   {barData.map((d, i) => <Cell key={i} fill={d.color} fillOpacity={0.8} />)}
                 </Bar>
@@ -284,20 +284,20 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
               <AreaChart data={areaData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="mOrig" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#EFECE8" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#EFECE8" stopOpacity={0.1} />
+                    <stop offset="5%"  stopColor="#E9EEF6" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="#E9EEF6" stopOpacity={0.1} />
                   </linearGradient>
                   <linearGradient id="mFinal" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%"  stopColor={ACCENT.macro} stopOpacity={0.5} />
                     <stop offset="95%" stopColor={ACCENT.macro} stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" />
-                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" />
+                <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v} />
                 <Tooltip content={<ChartTooltip />} />
-                <Area type="monotone" dataKey="Original" stroke="#C8C3BC" fill="url(#mOrig)" strokeWidth={1.5} />
+                <Area type="monotone" dataKey="Original" stroke="#B9C4D8" fill="url(#mOrig)" strokeWidth={1.5} />
                 <Area type="monotone" dataKey="Final"    stroke={ACCENT.macro} fill="url(#mFinal)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
@@ -371,14 +371,14 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
             <SectionHead title="EGR Contribution (Top 10)" />
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={barData} layout="vertical" margin={{ top: 0, right: 60, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#EFECE8" />
-                <XAxis type="number" tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E9EEF6" />
+                <XAxis type="number" tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => `${v > 0 ? '+' : ''}${v.toFixed(3)}%`} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 9, fill: '#2C2B29' }}
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 9, fill: '#0D1640' }}
                   width={100} axisLine={false} tickLine={false} />
                 <Tooltip content={<ChartTooltip />} />
                 <Bar dataKey="egr" radius={[0, 4, 4, 0]}
-                  label={{ position: 'right', fontSize: 9, fill: '#7E7770',
+                  label={{ position: 'right', fontSize: 9, fill: '#4A5677',
                     formatter: ((_: any, entry: any) => entry?.payload?.raw ?? '') as any }}>
                   {barData.map((d, i) => <Cell key={i} fill={d.color} fillOpacity={0.8} />)}
                 </Bar>
@@ -393,21 +393,21 @@ function Modal({ data, onClose }: { data: ModalData; onClose: () => void }) {
               <AreaChart data={areaData} margin={{ top: 4, right: 8, left: 0, bottom: 24 }}>
                 <defs>
                   <linearGradient id="cOrig" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#EFECE8" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#EFECE8" stopOpacity={0.1} />
+                    <stop offset="5%"  stopColor="#E9EEF6" stopOpacity={0.8} />
+                    <stop offset="95%" stopColor="#E9EEF6" stopOpacity={0.1} />
                   </linearGradient>
                   <linearGradient id="cFinal" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%"  stopColor={ACCENT.cat} stopOpacity={0.4} />
                     <stop offset="95%" stopColor={ACCENT.cat} stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFECE8" />
-                <XAxis dataKey="name" tick={{ fontSize: 8, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" stroke="#E9EEF6" />
+                <XAxis dataKey="name" tick={{ fontSize: 8, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   angle={-35} textAnchor="end" interval={0} />
-                <YAxis tick={{ fontSize: 9, fill: '#7E7770' }} axisLine={false} tickLine={false}
+                <YAxis tick={{ fontSize: 9, fill: '#4A5677' }} axisLine={false} tickLine={false}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}K` : v} />
                 <Tooltip content={<ChartTooltip />} />
-                <Area type="monotone" dataKey="Original" stroke="#C8C3BC" fill="url(#cOrig)" strokeWidth={1.5} />
+                <Area type="monotone" dataKey="Original" stroke="#B9C4D8" fill="url(#cOrig)" strokeWidth={1.5} />
                 <Area type="monotone" dataKey="Final"    stroke={ACCENT.cat} fill="url(#cFinal)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
@@ -693,7 +693,7 @@ function HoverPopover({ hovered }: { hovered: HoverNodeState | null }) {
           </div>
           <div>
             <div className="text-[9px] font-mono uppercase text-warm-muted font-semibold">Final Target</div>
-            <div className="text-[13px] font-black text-[#FF5A1F] font-mono leading-tight">${fmt(tree.final_total)}</div>
+            <div className="text-[13px] font-black text-[#0E6BD8] font-mono leading-tight">${fmt(tree.final_total)}</div>
           </div>
         </div>
 
@@ -747,7 +747,7 @@ function HoverPopover({ hovered }: { hovered: HoverNodeState | null }) {
             <div className="flex flex-wrap gap-1">
               {macro.categories.slice(0, 3).map((c, i) => (
                 <span key={i} className="px-1.5 py-0.5 rounded bg-white border border-warm-border/60 text-warm-text font-mono text-[9.5px]">
-                  {c.label.slice(0, 14)}: <strong className="text-[#FF5A1F]">{c.egr_contribution_pct}</strong>
+                  {c.label.slice(0, 14)}: <strong className="text-[#0E6BD8]">{c.egr_contribution_pct}</strong>
                 </span>
               ))}
             </div>
@@ -810,7 +810,7 @@ function HoverPopover({ hovered }: { hovered: HoverNodeState | null }) {
         <div className="h-1.5 w-full" style={{ backgroundColor: accentColor }} />
         
         {/* Header */}
-        <div className="p-3.5 pb-2.5 border-b border-warm-border/50 bg-gradient-to-b from-white to-[#FAF9F7]/50">
+        <div className="p-3.5 pb-2.5 border-b border-warm-border/50 bg-gradient-to-b from-white to-[#F8FAFD]/50">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span
               className="px-2 py-0.5 rounded-md text-[9px] font-mono font-bold uppercase tracking-wider"
@@ -831,7 +831,7 @@ function HoverPopover({ hovered }: { hovered: HoverNodeState | null }) {
         </div>
 
         {/* Footer Hint */}
-        <div className="px-3.5 py-2 bg-[#FAF9F7] border-t border-warm-border/50 flex items-center justify-between text-[10px] text-warm-muted font-mono">
+        <div className="px-3.5 py-2 bg-[#F8FAFD] border-t border-warm-border/50 flex items-center justify-between text-[10px] text-warm-muted font-mono">
           <span>💡 Click card to open deep dive modal</span>
         </div>
       </div>
@@ -1000,7 +1000,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
       <div
         ref={containerRef}
         onMouseDown={handleCanvasMouseDown}
-        className={`w-full h-full min-h-[460px] relative overflow-hidden bg-gradient-to-br from-[#FAF9F7]/60 via-white to-[#FAF9F7]/40 select-none ${
+        className={`w-full h-full min-h-[460px] relative overflow-hidden bg-gradient-to-br from-[#F8FAFD]/60 via-white to-[#F8FAFD]/40 select-none ${
           isPanning ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
@@ -1033,7 +1033,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
           <button
             type="button"
             onClick={fitToView}
-            className="canvas-control-button flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10.5px] font-bold text-[#FF5A1F] bg-[#FFF2EE] hover:bg-[#FFE6DC] border border-[#FFD4C5] cursor-pointer transition-all shadow-2xs"
+            className="canvas-control-button flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10.5px] font-bold text-[#0E6BD8] bg-[#EAF2FE] hover:bg-[#D6E6FB] border border-[#C9DCF7] cursor-pointer transition-all shadow-2xs"
             title="Fit all nodes into view"
           >
             <Maximize2 className="h-3 w-3" />
@@ -1055,7 +1055,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
 
         {/* ── Bottom Help / Interaction Badge ── */}
         <div className="absolute bottom-3 left-4 z-20 pointer-events-none flex items-center gap-2 bg-white/90 backdrop-blur-xs px-3 py-1.5 rounded-full border border-warm-border/60 text-[10.5px] text-warm-muted font-sans shadow-xs">
-          <span className="h-2 w-2 rounded-full bg-[#FF5A1F]" />
+          <span className="h-2 w-2 rounded-full bg-[#0E6BD8]" />
           <span>Fitted to view · Drag canvas to pan · Click card for deep dive</span>
         </div>
 
@@ -1084,7 +1084,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                 <g key={i}>
                   <path
                     d={connPath(fromId, toId)}
-                    stroke={active ? ACCENT.root : '#DFDCD8'}
+                    stroke={active ? ACCENT.root : '#C9D3E5'}
                     strokeWidth={active ? 2.5 : 1.5}
                     fill="none"
                     strokeDasharray={active ? '6 4' : '4 6'}
@@ -1094,7 +1094,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                       cx={positions[fromId].x + CW}
                       cy={positions[fromId].y + CH / 2}
                       r={active ? 4 : 3}
-                      fill={active ? ACCENT.root : '#C8C3BC'}
+                      fill={active ? ACCENT.root : '#B9C4D8'}
                     />
                   )}
                   {positions[toId] && (
@@ -1102,8 +1102,8 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                       cx={positions[toId].x}
                       cy={positions[toId].y + CH / 2}
                       r={active ? 4 : 2.5}
-                      fill={active ? '#FFF2EE' : '#F5F3F0'}
-                      stroke={active ? ACCENT.root : '#C8C3BC'}
+                      fill={active ? '#EAF2FE' : '#F4F7FC'}
+                      stroke={active ? ACCENT.root : '#B9C4D8'}
                       strokeWidth={active ? 1.8 : 1.2}
                     />
                   )}
@@ -1126,7 +1126,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                   width: CW,
                   height: CH,
                   zIndex: drag?.id === id ? 50 : 20,
-                  borderColor: hl ? ACCENT.root : '#EFECE8',
+                  borderColor: hl ? ACCENT.root : '#E9EEF6',
                   boxShadow: hl ? `0 0 0 2px ${ACCENT.root}30, 0 8px 24px -4px rgba(0,0,0,0.12)` : undefined
                 }}
                 onMouseEnter={e => {
@@ -1170,7 +1170,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                   width: CW,
                   height: CH,
                   zIndex: drag?.id === id ? 50 : 20,
-                  borderColor: hl ? ACCENT.macro : '#EFECE8',
+                  borderColor: hl ? ACCENT.macro : '#E9EEF6',
                   boxShadow: hl ? `0 0 0 2px ${ACCENT.macro}30, 0 8px 24px -4px rgba(0,0,0,0.12)` : undefined
                 }}
                 onMouseEnter={e => {
@@ -1216,7 +1216,7 @@ export default function WorldModelCanvasTree({ tree }: Props) {
                   width: CW,
                   height: CH,
                   zIndex: drag?.id === id ? 50 : 20,
-                  borderColor: hl ? ACCENT.cat : '#EFECE8',
+                  borderColor: hl ? ACCENT.cat : '#E9EEF6',
                   boxShadow: hl ? `0 0 0 2px ${ACCENT.cat}30, 0 8px 24px -4px rgba(0,0,0,0.12)` : undefined
                 }}
                 onMouseEnter={e => {

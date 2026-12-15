@@ -1,21 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { Layers, TrendingUp, GitBranch, BarChart3, ChevronLeft, ChevronRight, Activity, GitCompare } from 'lucide-react';
-import { useStore, getWorldModelsCache } from '../../../store/useStore';
-import type { WorldModel } from '../../../types/api';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Layers, TrendingUp, GitBranch, BarChart3, GitCompare, ChevronDown, Check, ArrowRight, Sparkles, BarChartHorizontal } from 'lucide-react';
+import { Menu } from '../../v4/Menu';
+import { usePresence, useSwap } from '../../../lib/motion';
+import { ResultsKpis, Breakdown, Waterfall, TreeCanvas, RowInspector, treeRows, strategyName, type ResultRow } from '../../v4/ResultsViews';
+import { useStore } from '../../../store/useStore';
+import { useRestoreWorldModels } from '../../../lib/useRestoreWorldModels';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import WorldModelGraph from '../../chat/WorldModelGraph';
-import WorldModelCanvasTree from '../../chat/WorldModelCanvasTree';
 import WorldModelContributionChart from '../../chat/WorldModelContributionChart';
-import WorldModelCompareView from '../../chat/WorldModelCompareView';
 import EstimatesBanner from './EstimatesBanner';
+import ForecastStrip from './ForecastStrip';
+import { scenarioLabel } from '../../../lib/scenarioRules';
+import { useGo } from '../../../lib/links';
+import { AskButton } from '../../v4/AskButton';
 
 type ViewMode = 'graph' | 'tree' | 'compare';
 
+const RESULT_VIEWS = ['breakdown', 'waterfall', 'tree', 'drivers', 'reasoning'] as const;
+
 export default function WorldModelPage() {
   const navigate = useNavigate();
-  const { worldModels, latestForecast, activeBatchId, addWorldModel, egrTarget, optimisationResult } = useStore();
+  const { worldModels, activeBatchId, stored, syncing } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  // Picked scenario by id, so the pick survives new scenarios arriving
+  const [pickedId, setPickedId] = useState<string | null>(null);
 
   // Derive viewMode from URL (?view=compare) so navigation drives it
   const urlView = searchParams.get('view');
@@ -31,416 +39,174 @@ export default function WorldModelPage() {
     }
   };
 
-  // On mount: restore worldModels from cache/sessionStorage if missing or missing trees
-  useEffect(() => {
-    if (worldModels.length === 0) {
-      // Try module-level cache first (has full tree)
-      const cached = getWorldModelsCache();
-      if (cached.length > 0) {
-        cached.forEach(wm => addWorldModel(wm));
-        return;
-      }
-    }
-    // Always re-attach trees from sessionStorage for any model missing its tree
-    if (activeBatchId) {
-      try {
-        const raw = sessionStorage.getItem(`wm_batch_${activeBatchId}`);
-        if (raw) {
-          const stored: WorldModel[] = JSON.parse(raw);
-          const withTrees = stored.map(wm => {
-            try {
-              const treeRaw = sessionStorage.getItem(`wm_tree_${wm.scenario_id}`);
-              return treeRaw ? { ...wm, world_model_tree: JSON.parse(treeRaw) } : wm;
-            } catch { return wm; }
-          });
-          withTrees.forEach(wm => addWorldModel(wm));
-        }
-      } catch { /* ignore parse errors */ }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBatchId]);
+  useRestoreWorldModels();
 
   // Only show scenarios and forecast belonging to the active batch
-  const batchModels = activeBatchId
-    ? worldModels.filter(wm => wm.batch_id === activeBatchId)
-    : worldModels;
 
-  const batchForecast = (activeBatchId && latestForecast?.batch_id === activeBatchId)
-    ? latestForecast : null;
 
   // Sort newest-first for display
-  const rawReversed = [...batchModels].sort((a, b) => b.scenario_number - a.scenario_number);
+  const reversed = useMemo(
+    () => worldModels.filter(wm => !activeBatchId || wm.batch_id === activeBatchId).sort((a, b) => b.scenario_number - a.scenario_number),
+    [worldModels, activeBatchId],
+  );
   // Share of estimated values behind the newest scenario built from a dataset design
-  const estimatedShare = rawReversed[0]?.data_basis?.estimated_share ?? 0;
-
-  // If no world model was returned from API, synthesize from live store state and active dataset
-  const reversed: WorldModel[] = React.useMemo(() => {
-    if (rawReversed.length > 0) return rawReversed;
-
-    const tableRows = useStore.getState().visualTable?.rows || [];
-    if (tableRows.length === 0) return [];
-
-    const histYears = useStore.getState().visualTable?.years?.historical || [];
-    const projYears = useStore.getState().visualTable?.years?.projected || [];
-    const lastHYear = histYears[histYears.length - 1] || (tableRows[0] ? Object.keys(tableRows[0].values)[0] : 'Historical');
-    const firstPYear = projYears[0] || (tableRows[0] ? Object.keys(tableRows[0].values)[1] : 'Projected');
-
-    const achieved = optimisationResult?.egrAchieved ?? egrTarget ?? 12;
-    const isConverged = optimisationResult?.converged !== false;
-
-    // Group rows by section
-    const sections: Record<string, typeof tableRows> = {};
-    tableRows.forEach(r => {
-      const sec = r.section || 'Core Drivers';
-      if (!sections[sec]) sections[sec] = [];
-      sections[sec].push(r);
-    });
-
-    let originalTotal = 0;
-    let finalTotal = 0;
-
-    const macro_categories = Object.entries(sections).map(([secName, rows]) => {
-      let secOrig = 0;
-      let secFin = 0;
-      const categories = rows.map(r => {
-        const oVal = r.values[lastHYear] || 100;
-        const fVal = r.values[firstPYear] || (oVal * (1 + Number(achieved) / 100));
-        const delta = fVal - oVal;
-        const deltaPct = oVal > 0 ? (delta / oVal) * 100 : 0;
-        secOrig += oVal;
-        secFin += fVal;
-        return {
-          type: 'category' as const,
-          label: r.name,
-          original_value: oVal,
-          final_value: fVal,
-          delta,
-          change_pct: `${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%`,
-          egr_contribution_pct: `+${Math.min(90, Math.max(10, Math.round(Math.abs(deltaPct) * 3)))}%`,
-          data_points_count: 2,
-          data_points: [
-            { type: 'data_point' as const, vector_index: 0, label: `${lastHYear} Base`, column: 'Actual', row_labels: {}, original_value: oVal, final_value: oVal, delta: 0, change_pct: '0.0%', egr_contribution_pct: '0.0%', status: 'unchanged' as const },
-            { type: 'data_point' as const, vector_index: 1, label: `${firstPYear} Projected`, column: 'Projected', row_labels: {}, original_value: oVal, final_value: fVal, delta, change_pct: `${deltaPct >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%`, egr_contribution_pct: '+15.0%', status: 'increased' as const }
-          ]
-        };
-      });
-
-      const secDelta = secFin - secOrig;
-      const secDeltaPct = secOrig > 0 ? (secDelta / secOrig) * 100 : 0;
-      originalTotal += secOrig;
-      finalTotal += secFin;
-
-      return {
-        type: 'macro_category' as const,
-        label: secName,
-        original_value: secOrig,
-        final_value: secFin,
-        delta: secDelta,
-        change_pct: `${secDeltaPct >= 0 ? '+' : ''}${secDeltaPct.toFixed(1)}%`,
-        egr_contribution_pct: `+${Math.min(90, Math.max(15, Math.round(secDeltaPct * 2.5)))}%`,
-        categories_count: categories.length,
-        categories
-      };
-    });
-
-    const totalDelta = finalTotal - originalTotal;
-    const totalChangePct = originalTotal > 0 ? (totalDelta / originalTotal) * 100 : 0;
-
-    return [{
-      batch_id: activeBatchId || '',
-      scenario_id: 'default-active-wm',
-      scenario_number: 1,
-      scenario_label: `Active Data Model (${isConverged ? 'Converged' : 'Active'})`,
-      egr_target: (egrTarget || 12) / 100 + 1,
-      egr_target_percentage: `+${egrTarget || 12}.00%`,
-      optimization_method: 'newton_raphson',
-      growth_strategy: 'balanced',
-      status: isConverged ? 'converged' : 'not_converged',
-      optimization_params: {
-        learning_rate: 0.01,
-        scale_factor: 1.0,
-        max_iterations: 100,
-        tolerance: 0.0001,
-      },
-      ds_decision: null,
-      de_decision: {
-        reasoning: 'Proportional expansion across active categories.',
-        learning_rate_chosen: 0.01,
-        vector_modification: 'Dynamic multi-category factor dispersion',
-      },
-      reasoning_summary: 'Synthesized active world model from current workspace dataset.',
-      changes_from_previous: null,
-      comparison: null,
-      optimization_result: {
-        final_egr: Number(achieved) / 100 + 1,
-        final_egr_percentage: `+${Number(achieved).toFixed(2)}%`,
-        iterations: (optimisationResult?.rows?.find(r => r.name === 'Iterations')?.value as any) || 42,
-        convergence_error: 0.00018,
-        converged: isConverged,
-      },
-      distribution_difference: {
-        mard: 0.0215,
-        mard_percentage: '2.15%',
-        cosine_similarity: 0.9992,
-        cosine_distance: 0.0008,
-        top_quartile_share_delta: 0.012,
-        bottom_quartile_share_delta: -0.008,
-        is_meaningfully_different: true,
-        retry_was_needed: false,
-        scale_factor_used: 1.0,
-        validation_verdict: 'Validated against live dataset parameters',
-      },
-      world_model_tree: {
-        type: 'egr_root',
-        label: `EGR Root (+${Number(achieved).toFixed(1)}%)`,
-        target_egr: (egrTarget || 12) / 100 + 1,
-        final_egr: Number(achieved) / 100 + 1,
-        target_egr_pct: `+${egrTarget || 12}.00%`,
-        final_egr_pct: `+${Number(achieved).toFixed(2)}%`,
-        converged: isConverged,
-        original_total: originalTotal,
-        final_total: finalTotal,
-        total_delta: totalDelta,
-        total_change_pct: `${totalChangePct >= 0 ? '+' : ''}${totalChangePct.toFixed(2)}%`,
-        hierarchy_schema: {
-          is_semantic: true,
-          levels: [
-            { level: 'total', label: 'EGR Root', description: 'Total portfolio growth' },
-            { level: 'macro_category', label: 'Macro Driver', description: 'Macro business driver' },
-            { level: 'category', label: 'Indicator', description: 'Specific key indicator' }
-          ],
-          macro_field: 'Macro Driver',
-          category_field: 'Indicator',
-        },
-        relationships: {
-          achieves_target_via: 'Newton-Raphson Optimization',
-          influenced_by: Object.keys(sections),
-          top_growth_drivers: macro_categories[0]?.categories.slice(0, 2).map(c => ({
-            label: c.label,
-            column: c.label,
-            delta: c.delta,
-            change_pct: c.change_pct,
-            egr_contribution_pct: c.egr_contribution_pct
-          })) || [],
-          top_laggards: [],
-          macro_growth_ranking: macro_categories.map(m => ({
-            label: m.label,
-            delta: m.delta,
-            egr_contribution_pct: m.egr_contribution_pct,
-            role: 'driver' as const,
-            change_pct: m.change_pct,
-            original_value: m.original_value,
-            final_value: m.final_value
-          })),
-          fixed_points_count: 0,
-          fixed_points_held_constant: [],
-        },
-        macro_categories
-      }
-    }];
-  }, [rawReversed, optimisationResult, egrTarget, activeBatchId]);
+  const estimatedShare = reversed[0]?.data_basis?.estimated_share ?? 0;
 
   const totalCount = reversed.length;
 
+  // ?scenario=<id> (from a Scenarios card) selects that scenario
+  const wantScenario = searchParams.get('scenario');
+  const pickIdx = (id: string | null) => (id ? reversed.findIndex(w => w.scenario_id === id || String(w.scenario_number) === id) : -1);
+  const selectedIdx = Math.max(0, pickIdx(pickedId) >= 0 ? pickIdx(pickedId) : pickIdx(wantScenario));
+  const setSelectedIdx = (i: number) => setPickedId(reversed[i]?.scenario_id ?? null);
+
   const current = reversed[selectedIdx] ?? reversed[0];
   const tree    = current?.world_model_tree ?? null;
+  const rows = useMemo(() => (tree ? treeRows(tree) : []), [tree]);
+  const [view, setView] = useState<'breakdown' | 'waterfall' | 'tree' | 'drivers' | 'reasoning'>('breakdown');
+  // The open row belongs to one scenario; switching scenario closes it
+  const [opened, setOpened] = useState<{ sid?: string; row: ResultRow } | null>(null);
+  const openRow = opened && opened.sid === current?.scenario_id ? opened.row : null;
+  const setOpenRow = (row: ResultRow | null) => setOpened(row ? { sid: current?.scenario_id, row } : null);
+  const inspector = usePresence(openRow, 200);
+  // A new results view or a different scenario visibly arrives
+  const viewRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useSwap(viewRef, view, RESULT_VIEWS);
+  useSwap(pageRef, current?.scenario_id);
+
+  // Older links asked for ?view=compare here; comparing now lives in Scenarios
+  useEffect(() => {
+    if (urlView === 'compare') navigate(`/dashboard/learning${activeBatchId ? `?batch=${activeBatchId}` : ''}`, { replace: true });
+  }, [urlView, activeBatchId, navigate]);
+  void setViewMode; void viewMode;
+
+  // ?row=<name> (from the table, Structure or the optimiser) opens that row
+  const wantRow = searchParams.get('row');
+  useEffect(() => {
+    if (!wantRow || rows.length === 0) return;
+    const row = rows.find(r => r.label === wantRow);
+    const sid = current?.scenario_id;
+    if (row) requestAnimationFrame(() => setOpened({ sid, row }));
+    setSearchParams(p => { const n = new URLSearchParams(p); n.delete('row'); return n; }, { replace: true });
+  }, [wantRow, rows, current?.scenario_id, setSearchParams]);
+
+  const go = useGo();
+  const storedHere = stored?.batchId === activeBatchId ? stored.optimization : [];
+  const storedCount = new Set([...storedHere.map(x => x.scenario_number), ...reversed.map(w => w.scenario_number)]).size;
+  // Still reading the server: say so instead of "nothing here"
+  const waiting = totalCount === 0 && syncing;
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full pt-2 pb-12 font-sans select-none">
-
-      {/* ── Page header ─────────────────────────────────────────── */}
-      <div className="bg-white border border-warm-border rounded-2xl shadow-card p-5 flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shrink-0">
-            <Layers className="h-5 w-5 text-[#FF5A1F]" />
+    <div className="flex h-full min-h-0" data-testid="results-view">
+      <div ref={pageRef} className="v-end flex-1 min-w-0 overflow-y-auto custom-scrollbar px-5 pt-4 pb-10 flex flex-col gap-4" style={{ containerType: 'inline-size' }}>
+        {/* header */}
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="v-h">Results</h2>
+            <div className="v-sec-s mt-0.5">
+              {current
+                ? <>{scenarioLabel(current)} · {strategyName(current.growth_strategy)} strategy</>
+                : 'Where the change comes from, row by row'}
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-warm-text tracking-tight">World Model Semantic Tree</h1>
-            <p className="text-[12px] text-warm-muted">
-              {totalCount} scenario{totalCount !== 1 ? 's' : ''} · Granular driver decomposition &amp; EGR contribution
-            </p>
-            {estimatedShare > 0 && (
-              <div className="mt-2">
-                <EstimatesBanner share={estimatedShare} />
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* View toggle */}
-          <div className="flex items-center gap-1 bg-[#FAF9F7] p-1 rounded-xl border border-warm-border">
-            <button
-              onClick={() => setViewMode('graph')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer ${
-                viewMode === 'graph' ? 'bg-white text-[#FF5A1F] shadow-xs font-bold border border-warm-border/50' : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Graph
-            </button>
-            <button
-              onClick={() => setViewMode('tree')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer ${
-                viewMode === 'tree' ? 'bg-white text-[#FF5A1F] shadow-xs font-bold border border-warm-border/50' : 'text-warm-muted hover:text-warm-text'
-              }`}
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              Tree
-            </button>
+          <div className="flex items-center gap-2 flex-wrap">
             {totalCount > 1 && (
-              <button
-                onClick={() => setViewMode('compare')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer ${
-                  viewMode === 'compare' ? 'bg-[#FF5A1F] text-white shadow-xs font-bold' : 'text-warm-muted hover:text-warm-text'
-                }`}
+              <Menu
+                align="right"
+                width={280}
+                trigger={({ toggle }) => (
+                  <button className="v-btn sec sm" onClick={toggle} data-testid="scenario-picker">
+                    S{current?.scenario_number} · {current?.egr_target_percentage}<ChevronDown />
+                  </button>
+                )}
               >
-                <GitCompare className="h-3.5 w-3.5" />
-                Compare
-              </button>
+                {(close) => (
+                  <div>
+                    <div className="v-mh">Show scenario</div>
+                    {reversed.map((wm, i) => (
+                      <button key={wm.scenario_id} className={`v-mi ${i === selectedIdx ? 'on' : ''}`} onClick={() => { setSelectedIdx(i); close(); }}>
+                        <span className="min-w-0">
+                          <span className="block font-medium truncate">{scenarioLabel(wm)}</span>
+                          <span className="ms">{strategyName(wm.growth_strategy)} · target {wm.egr_target_percentage} · {wm.status === 'converged' ? 'reached' : 'not reached'}</span>
+                        </span>
+                        {i === selectedIdx && <Check className="ck" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Menu>
             )}
-          </div>
-
-          {/* Navigation and Action Buttons */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => navigate(`/dashboard/scenarios${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FF5A1F] hover:opacity-90 text-white text-[12px] font-bold shadow-xs transition-all cursor-pointer"
-            >
-              <span>Run Scenario</span>
-              <TrendingUp className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-warm-border bg-white hover:bg-[#FAF9F7] text-warm-text text-[12px] font-semibold transition-all cursor-pointer shadow-2xs"
-            >
-              <span>Conversation</span>
+            {storedCount > 1 && (
+              <button className="v-btn sec sm" onClick={() => go('scenarios')} data-testid="results-scenarios"><GitCompare />{storedCount} scenarios</button>
+            )}
+            <button className="v-btn primary sm" onClick={() => go('table')} title="Ask for another scenario in the conversation">
+              <TrendingUp />New scenario
             </button>
           </div>
         </div>
+
+        {estimatedShare > 0 && <EstimatesBanner share={estimatedShare} />}
+
+        <ForecastStrip />
+
+        {waiting ? (
+          <div className="v-stg flex-1 flex items-center justify-center py-20" style={{ animationDelay: '150ms' }} role="status" aria-label="Loading results"><span className="v-spin" style={{ width: 24, height: 24, borderWidth: 3 }} /></div>
+        ) : totalCount === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center py-20 gap-2" data-testid="results-empty">
+            <div className="w-12 h-12 rounded-xl bg-tint text-btn grid place-items-center mb-1"><Layers className="h-6 w-6" /></div>
+            {storedCount > 0 ? (
+              <>
+                <div className="text-[17px] font-semibold text-ink">These results need a refresh</div>
+                <p className="text-[13.5px] text-ink-muted max-w-sm">The table changed after the last scenario was solved, so its row by row figures no longer apply. Run the goal again to see them.</p>
+                <div className="flex gap-2 mt-2">
+                  <AskButton className="v-btn primary" icon={<TrendingUp />} message={`Run scenario ${Math.max(...storedHere.map(x => x.scenario_number))} again on the current table`}>Run it again</AskButton>
+                  <button className="v-btn sec" onClick={() => go('scenarios')}>See the scenarios</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[17px] font-semibold text-ink">No results yet</div>
+                <p className="text-[13.5px] text-ink-muted max-w-sm">Set a goal for your table in the conversation. Results show where each part of the change comes from.</p>
+                <button className="v-btn primary mt-2" onClick={() => go('table')}>Go to the table<ArrowRight /></button>
+              </>
+            )}
+          </div>
+        ) : !tree ? (
+          <div className="flex flex-col gap-3">
+            <div className="v-card px-4 py-3 text-[13px] text-ink-muted">This scenario has no row-level breakdown. Showing how the optimiser reached it instead.</div>
+            <div className="v-card p-4"><WorldModelGraph worldModel={current} /></div>
+          </div>
+        ) : (
+          <>
+            <ResultsKpis wm={current} />
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="v-seg" role="group" aria-label="Results view">
+                {([
+                  ['breakdown', 'Breakdown', BarChart3],
+                  ['waterfall', 'Waterfall', BarChartHorizontal],
+                  ['tree', 'Tree', GitBranch],
+                  ['drivers', 'Drivers', TrendingUp],
+                  ['reasoning', 'How it was solved', Sparkles],
+                ] as const).map(([id, label, Icon]) => (
+                  <button key={id} aria-pressed={view === id} onClick={() => setView(id)} data-testid={`rv-${id}`}><Icon />{label}</button>
+                ))}
+              </div>
+              <span className="text-[12px] text-faint">{rows.length} rows · click any row for details</span>
+            </div>
+
+            <div ref={viewRef} className="flex flex-col gap-4">
+            {view === 'breakdown' && <Breakdown rows={rows} onOpen={setOpenRow} selectedId={openRow?.id} />}
+            {view === 'waterfall' && <Waterfall tree={tree} rows={rows} onOpen={setOpenRow} />}
+            {view === 'tree' && <TreeCanvas tree={tree} layoutKey={`tree:${current.scenario_id}`} rows={rows} onOpen={setOpenRow} selectedId={openRow?.id} />}
+            {view === 'drivers' && <WorldModelContributionChart tree={tree} />}
+            {view === 'reasoning' && <div className="v-card p-4"><WorldModelGraph worldModel={current} /></div>}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* ── Scenario tab pills ───────────────────────────────────── */}
-      {totalCount > 1 && (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {reversed.map((wm, i) => (
-            <button
-              key={wm.scenario_id}
-              onClick={() => setSelectedIdx(i)}
-              className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer border ${
-                i === selectedIdx
-                  ? 'bg-[#FF5A1F] text-white border-[#FF5A1F] shadow-xs'
-                  : 'bg-white text-warm-muted border-warm-border hover:border-[#FF5A1F]/40 hover:text-warm-text'
-              }`}
-            >
-              S{wm.scenario_number} · {wm.egr_target_percentage}
-              {wm.status === 'converged' ? ' ✓' : ' ⚠'}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* ── Forecast Result Card ─────────────────────────────────── */}
-      {batchForecast && (
-        <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-warm-border bg-gradient-to-r from-white to-[#FAF9F7]/60 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#5B50A0]" />
-              <span className="text-[13px] font-bold text-warm-text">Forecast Result</span>
-            </div>
-            <span className="text-[10.5px] font-mono bg-[#EAE8F7] text-[#5B50A0] border border-[#D4D0EE] px-2.5 py-0.5 rounded-full font-bold">
-              Holt-Winters · α={batchForecast.holt_winters_parameters?.alpha} β={batchForecast.holt_winters_parameters?.beta}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-warm-border/50">
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Data Range</span>
-              <span className="text-[12px] font-mono font-bold text-warm-text">
-                {batchForecast.data_range?.start_time} → {batchForecast.data_range?.end_time}
-              </span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Target Period</span>
-              <span className="text-[12px] font-mono font-bold text-[#5B50A0]">{batchForecast.target_time}</span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Last Known Value</span>
-              <span className="text-[12px] font-mono font-bold text-warm-text tabular-nums">{batchForecast.last_known_value?.toLocaleString()}</span>
-            </div>
-            <div className="px-4 py-3 flex flex-col gap-0.5">
-              <span className="text-[10px] font-semibold text-warm-muted uppercase tracking-wide">Forecasted Value</span>
-              <span className="text-[12px] font-mono font-bold text-brand-indigo">{batchForecast.forecasted_value?.toLocaleString()}</span>
-            </div>
-          </div>
-          <div className="px-4 py-2.5 bg-sage-light/30 border-t border-sage-border/30 flex items-center gap-3">
-            <span className="text-[11px] font-semibold text-warm-muted">Predicted Growth Rate:</span>
-            <span className="text-[13px] font-bold text-sage">{batchForecast.predicted_growth_rate_percentage}</span>
-            <span className="text-[10px] text-warm-muted ml-auto">Holt-Winters exponential smoothing — detects trend + seasonality</span>
-          </div>
-        </div>
-      )}
-
-      {totalCount === 0 ? (
-        <div className="bg-white rounded-2xl border border-warm-border p-12 text-center flex flex-col items-center justify-center shadow-card">
-          <div className="h-16 w-16 rounded-2xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center mb-4 shadow-xs">
-            <Layers className="h-8 w-8 text-[#FF5A1F]" />
-          </div>
-          <h3 className="text-xl font-bold text-warm-text tracking-tight mb-2">
-            No World Model Generated
-          </h3>
-          <p className="text-sm text-warm-muted max-w-md mb-6 leading-relaxed">
-            Upload a dataset or define your strategic targets in the conversation to synthesize your semantic causal tree with real data factors.
-          </p>
-          <button
-            onClick={() => navigate(`/dashboard/conversation${activeBatchId ? `?batch=${activeBatchId}` : ''}`)}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5A1F] hover:opacity-90 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
-          >
-            <span>Open Conversation Workspace</span>
-          </button>
-        </div>
-      ) : (
-        <>
-          {/* ── Compare view ─────────────────────────────────────────── */}
-          {viewMode === 'compare' && (
-            <WorldModelCompareView worldModels={reversed} />
-          )}
-
-          {/* ── Graph view ───────────────────────────────────────────── */}
-          {viewMode !== 'compare' && viewMode === 'graph' && tree && (
-            <WorldModelContributionChart tree={tree} />
-          )}
-          {viewMode !== 'compare' && viewMode === 'graph' && !tree && (
-            <div className="flex flex-col gap-4">
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[12px] text-amber-700 leading-relaxed">
-                <strong>Contribution graph not available</strong> for this scenario — the backend did not return
-                a <code className="mx-1 px-1 bg-amber-100 rounded text-[11px] font-mono">world_model_tree</code>.
-                Showing dimension overview instead.
-              </div>
-              <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden p-4">
-                <WorldModelGraph worldModel={current} />
-              </div>
-            </div>
-          )}
-
-          {/* ── Tree view ─────────────────────────────────────────────── */}
-          {viewMode !== 'compare' && viewMode === 'tree' && tree && (
-            <WorldModelCanvasTree tree={tree} />
-          )}
-          {viewMode !== 'compare' && viewMode === 'tree' && !tree && (
-            <div className="flex flex-col gap-4">
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[12px] text-amber-700 leading-relaxed">
-                <strong>Tree view not available</strong> for this scenario — the backend did not return a
-                <code className="mx-1 px-1 bg-amber-100 rounded text-[11px] font-mono">world_model_tree</code>.
-                Showing dimension overview instead.
-              </div>
-              <div className="bg-white rounded-2xl border border-warm-border shadow-card overflow-hidden p-4">
-                <WorldModelGraph worldModel={current} />
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
+      {inspector.shown && <RowInspector row={inspector.shown} closing={inspector.closing} onClose={() => setOpenRow(null)} />}
     </div>
   );
 }

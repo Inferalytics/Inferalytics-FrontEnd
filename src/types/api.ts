@@ -213,6 +213,8 @@ export interface ForecastData {
   holt_winters_parameters: { alpha: number; beta: number; gamma: number };
   components: { level: number; trend: number; seasonal: number[] };
   periods_ahead: number;
+  /** Worked out from other numbers than the table holds now, so it must not be reused as a target */
+  outdated?: boolean;
 }
 
 export type ForecastResponse    = ApiResponse<ForecastData>;
@@ -354,12 +356,15 @@ export interface ForecastScenariosMetadata {
   total_scenarios: number;
   periods_forecasted: string[];
   batch_id: string;
+  /** current backend: where the history starts and ends */
+  data_range?: { start_time: string; end_time: string; period_type?: string };
 }
 
 export interface ForecastScenariosResponse {
   has_results: boolean;
   scenarios: ForecastScenarioResult[];
-  historical_values: HistoricalValues | null;
+  /** older backend: an object; current backend: every uploaded cell, row by row (rows × periods) */
+  historical_values: HistoricalValues | number[] | null;
   metadata: ForecastScenariosMetadata;
   latest_forecast: {
     scenario_number: number;
@@ -636,6 +641,8 @@ export interface WorldModel {
   changes_from_previous: ChangesFromPrevious | null;
   comparison: ScenarioComparison | null;
   world_model_tree: WorldModelTreeType | null;
+  /** Rebuilt from the server's stored run rather than returned by this session's assistant */
+  from_server?: boolean;
   /** Present when the scenario was built from a dataset design */
   data_basis?: { source: 'dataset_design'; estimated_share: number } | null;
 }
@@ -767,6 +774,7 @@ export interface AgentResponse {
     action: 'render_upload_modal' | 'stream_web_data' | 'configure_optimization' | string;
     target?: string;
     stream_url?: string;
+    domain?: string;
     // configure_optimization
     lockable_items?: LockableItem[];
     locked_labels?: string[];
@@ -775,4 +783,54 @@ export interface AgentResponse {
   } | null;
   /** The batch's dataset design; null until the design step has started */
   dataset_design?: DatasetDesign | null;
+}
+
+// ── GET /optimization/scenarios ──
+export interface StoredOptimizationScenario {
+  scenario_number: number;
+  scenario_label: string | null;
+  scenario_type: string;
+  target_egr: number | null;
+  target_egr_percentage: string | null;
+  final_egr: number | null;
+  final_egr_percentage: string | null;
+  gap_from_target: number | null;
+  converged: boolean | null;
+  iterations: number | null;
+  fixed_indices_count: number | null;
+  parameters: Record<string, unknown>;
+  created_at: string;
+}
+export interface StoredForecastScenario {
+  scenario_number: number;
+  scenario_label: string | null;
+  scenario_type: string;
+  target_period: string | null;
+  forecasted_value: number | null;
+  predicted_growth_rate: number | null;
+  predicted_growth_rate_percentage: string | null;
+  comparison_period: string | null;
+  comparison_value: number | null;
+  periods_ahead: number | null;
+  parameters: Record<string, unknown>;
+  created_at: string;
+}
+/** /optimization/scenarios/compare — two stored optimisation scenarios. */
+export interface OptimizationCompareResponse {
+  batch_id: string;
+  scenario_a: StoredOptimizationScenario;
+  scenario_b: StoredOptimizationScenario;
+  delta_egr: number | null;
+  delta_egr_pp: string | null;
+  winner: number;
+  winner_label: string | null;
+}
+export interface ScenariosListResponse {
+  batch_id: string;
+  optimization_scenarios: StoredOptimizationScenario[];
+  forecast_scenarios: StoredForecastScenario[];
+  total_optimization: number;
+  total_forecast: number;
+  best_optimization_scenario: number | null;
+  best_optimization_label: string | null;
 }

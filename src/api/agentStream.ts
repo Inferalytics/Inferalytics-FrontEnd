@@ -1,10 +1,13 @@
 import axiosClient, { clearStoredApiKey, getAuthToken } from './axiosClient.ts';
 import { createSseParser } from '../lib/agentStream.ts';
+import { serverCall } from '../lib/serverStatus.ts';
 import type { AgentRequest, AgentResponse, DatasetDesign, WorkspaceTable } from '../types/api.ts';
 
 const STREAM_PATH = '/api/data-ops-agent/chat/stream';
 
 export interface AgentStreamHandlers {
+  /** The server has the message and starts answering. */
+  onOpen?: () => void;
   /** LLM text as it is generated. The final AgentResponse.reply is authoritative. */
   onTextDelta?: (text: string, iteration: number) => void;
   onToolStart?: (toolName: string, iteration: number) => void;
@@ -37,13 +40,24 @@ const post = async (req: AgentRequest, token: string | null, signal?: AbortSigna
   };
   if (token) headers.Authorization = `Bearer ${token}`;
   const base = String(axiosClient.defaults.baseURL ?? '').replace(/\/+$/, '');
+  const arrived = serverCall();
   return fetch(`${base}${STREAM_PATH}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(req),
     signal,
-  });
+  }).finally(arrived);
 };
+
+// The server sends a sign of life every 15 seconds, so a long silence means the connection is gone
+const STALLED_MS = 60_000;
+async function readOrStall(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { reject(new AgentStreamError('The connection went quiet')); void reader.cancel().catch(() => undefined); }, STALLED_MS);
+  });
+  try { return await Promise.race([reader.read(), stalled]); } finally { clearTimeout(timer); }
+}
 
 /**
  * Send a chat message to the agent over SSE and resolve with the final
@@ -68,6 +82,8 @@ export async function streamAgentChat(
     throw new AgentStreamError(`Agent request failed with status ${res.status}`, { status: res.status, data });
   }
 
+  handlers.onOpen?.();
+
   let final: AgentResponse | null = null;
   let streamError: string | null = null;
 
@@ -87,7 +103,7 @@ export async function streamAgentChat(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readOrStall(reader);
     if (done) break;
     parser.push(decoder.decode(value, { stream: true }));
   }

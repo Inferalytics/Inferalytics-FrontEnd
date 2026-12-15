@@ -1,168 +1,98 @@
 import React from 'react';
-import { Sparkles, CheckCircle2 } from 'lucide-react';
+import { MessageSquare, Target, Network } from 'lucide-react';
 
 interface AuthLayoutProps {
   children: React.ReactNode;
+  /** Signed in: the form leaves and a short "opening" note takes its place. */
+  leaving?: boolean;
 }
 
-export default function AuthLayout({ children }: AuthLayoutProps) {
+const POINTS = [
+  { Icon: MessageSquare, title: 'Built in conversation', desc: 'Describe the decision; the table takes shape as you talk.' },
+  { Icon: Target, title: 'Goal-seeking model', desc: 'Set a target and see the values that reach it.' },
+  { Icon: Network, title: 'See where change comes from', desc: 'Breakdowns, waterfalls and a tree you can arrange.' },
+];
+
+/** A small static picture of the results tree for the brand panel. */
+function TreePicture() {
+  const box = (x: number, y: number, title: string, a: string, b: string, pct: string, w = 150) => (
+    <g transform={`translate(${x},${y})`}>
+      <rect width={w} height={50} rx={8} fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.18)" />
+      <text x={10} y={18} fontSize="11" fontWeight={700} fill="#fff">{title}</text>
+      <text x={10} y={34} fontSize="10" fill="rgba(255,255,255,.65)">{a} → <tspan fill="#fff" fontWeight={700}>{b}</tspan></text>
+      <text x={w - 8} y={34} fontSize="10" fontWeight={700} textAnchor="end" fill="#8CC8FF">{pct}</text>
+      <rect x={10} y={40} width={w - 20} height={3} rx={1.5} fill="rgba(255,255,255,.12)" />
+      <rect x={10} y={40} width={(w - 20) * Math.min(1, parseFloat(pct) / 20)} height={3} rx={1.5} fill="#4BA3F5" />
+    </g>
+  );
+  const edge = (x1: number, y1: number, x2: number, y2: number, w: number) => {
+    const mx = (x1 + x2) / 2;
+    return <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke="rgba(140,200,255,.45)" strokeWidth={w} strokeLinecap="round" />;
+  };
   return (
-    <div className="flex h-screen w-screen bg-warm-gradient relative overflow-hidden select-none font-sans">
+    <svg viewBox="0 0 520 230" className="w-full h-auto" role="img" aria-label="Example: a total split into the rows that drive its change">
+      {edge(150, 115, 190, 55, 5)}
+      {edge(150, 115, 190, 175, 2.5)}
+      {edge(340, 55, 370, 25, 3)}
+      {edge(340, 55, 370, 85, 2)}
+      {box(0, 90, 'Total revenue', '602', '650', '+8.0%')}
+      {box(190, 30, 'Software', '225', '262', '+16.3%')}
+      {box(190, 150, 'Services', '125', '137', '+9.2%')}
+      {box(370, 0, 'Q4 2024', '27', '34', '+25.6%', 140)}
+      {box(370, 62, 'Q3 2024', '25', '32', '+25.6%', 140)}
+    </svg>
+  );
+}
 
-      <div className="flex w-full h-full relative z-10">
-        
-        {/* Left Side: Premium Enterprise Dark Panel (55% width) */}
-        <div className="hidden lg:flex lg:w-[50%] xl:w-[55%] h-full bg-[#0E0E10] border-r border-[#1F1F23] p-12 flex-col justify-between relative overflow-hidden">
-          
-          {/* Subtle glowing mesh gradient in dark panel */}
-          <div className="absolute top-[-10%] right-[-10%] w-[60%] h-[60%] rounded-full bg-gradient-to-tr from-[#6E69BE]/10 to-[#FFB6A3]/10 blur-3xl pointer-events-none" />
-          <div className="absolute bottom-[-15%] left-[-10%] w-[50%] h-[50%] rounded-full bg-gradient-to-tr from-[#6E69BE]/5 to-[#8EA885]/15 blur-3xl pointer-events-none" />
+export default function AuthLayout({ children, leaving = false }: AuthLayoutProps) {
+  return (
+    <div className="flex h-screen w-screen overflow-hidden font-sans bg-page">
+      {/* Brand panel */}
+      <div
+        className="hidden lg:flex lg:w-[50%] xl:w-[55%] h-full p-12 flex-col justify-between relative overflow-hidden text-white"
+        style={{ background: 'radial-gradient(120% 90% at 85% 10%, #1D4FB8 0%, rgba(29,79,184,0) 55%), linear-gradient(160deg, #0B1230 0%, #172C8A 100%)' }}
+      >
+        <img src="/brand/inferalytics-logo-white.svg" alt="Inferalytics" className="h-8 w-auto self-start" />
 
-          {/* Top: Wordmark */}
-          <div className="flex items-center gap-2.5 select-none shrink-0 relative z-20">
-            <img
-              src="/logo-side.png"
-              alt="Inferalytics"
-              className="h-8 w-auto object-contain brightness-0 invert"
-            />
+        <div className="flex flex-col gap-9 max-w-[540px] mx-auto w-full">
+          <div className="flex flex-col gap-3">
+            <h1 className="text-[34px] xl:text-[40px] font-bold leading-[1.12] tracking-tight">
+              Understand your business.<br />Explore what's possible.
+            </h1>
+            <p className="text-[14.5px] text-white/70 leading-relaxed max-w-[470px]">
+              Decision intelligence that brings together AI, data and human expertise to create a living model of your business.
+            </p>
           </div>
 
-          {/* Middle: Rich Copy & High-Fidelity SVG Workspace Mockup */}
-          <div className="flex-1 flex flex-col justify-center gap-10 max-w-[520px] mx-auto relative z-20 pt-6">
-            
-            {/* Context Headline */}
-            <div className="flex flex-col gap-3">
-              <span className="text-[9px] font-bold text-primary-foreground bg-primary px-2.5 py-1 rounded-full w-fit tracking-wider uppercase">
-                Enterprise Decision formation
-              </span>
-              <h1 className="text-3xl font-extrabold text-white leading-tight tracking-tight sm:text-4xl">
-                Form high-stakes decisions, visually.
-              </h1>
-              <p className="text-[12.5px] text-zinc-400 leading-relaxed max-w-[460px]">
-                Converge raw business data, Newton-Raphson optimization models, and visual canvas graphs into a single, interactive world model.
-              </p>
-            </div>
-
-            {/* High-Fidelity Product UI Mockup */}
-            <div className="w-full aspect-[16/10] bg-[#161619] border border-[#2B2B30] rounded-2xl p-4 shadow-2xl relative overflow-hidden flex flex-col justify-between">
-              
-              {/* Mock Radial Grid */}
-              <div 
-                className="absolute inset-0 pointer-events-none opacity-[0.15]" 
-                style={{
-                  backgroundImage: 'radial-gradient(#FFF 1px, transparent 1px)',
-                  backgroundSize: '16px 16px',
-                }}
-              />
-
-              {/* Mock Header (48px) */}
-              <div className="h-7 border-b border-[#2B2B30]/60 flex items-center justify-between relative z-10 pb-2">
-                <div className="flex items-center gap-2">
-                  <div className="h-3.5 w-3.5 rounded bg-primary flex items-center justify-center shrink-0 overflow-hidden">
-                    <img src="/logo.png" alt="" className="h-3 w-3 object-contain brightness-0 invert" />
-                  </div>
-                  <span className="text-[9px] font-bold text-zinc-300">Revenue Optimiser</span>
-                </div>
-                <div className="flex items-center gap-1.5 bg-[#202024] px-2 py-0.5 rounded border border-[#2B2B30] text-[8px] font-mono text-zinc-400">
-                  <span className="h-1 w-1 rounded-full bg-sage shrink-0 animate-pulse" />
-                  Newton-Raphson
-                </div>
-              </div>
-
-              {/* Mock Canvas Workspace */}
-              <div className="flex-1 relative z-10 pt-4 flex items-center justify-between select-none">
-                
-                {/* Left Card: Revenue */}
-                <div className="w-[125px] bg-[#1E1E22] border border-[#2B2B30] rounded-lg p-2 flex flex-col gap-1 shadow-md scale-95 shrink-0">
-                  <div className="flex justify-between items-start">
-                    <span className="text-[9px] font-bold text-zinc-300">Revenue</span>
-                    <span className="text-[7px] bg-primary/20 text-primary-foreground px-1 rounded font-sans">NUM</span>
-                  </div>
-                  <span className="text-[10px] font-mono font-bold text-[#FFB6A3] mt-0.5">$2.40M</span>
-                  <div className="border-t border-[#2B2B30] mt-1 pt-1.5 flex items-center gap-1.5">
-                    <span className="h-1 w-1 rounded-full bg-sage shrink-0" />
-                    <span className="text-[7.5px] text-zinc-400 font-mono">Vectorised</span>
-                  </div>
-                </div>
-
-                {/* Connecting SVG Cable (stretches dynamically between cards) */}
-                <div className="flex-1 h-6 relative shrink">
-                  <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 20" preserveAspectRatio="none">
-                    <path 
-                      d="M 0 10 C 40 10 60 10 100 10" 
-                      stroke="#6E69BE" 
-                      strokeWidth="1.8" 
-                      fill="none" 
-                      className="animate-marching-ants" 
-                    />
-                  </svg>
-                </div>
-
-                {/* Right Card: Result Outcome */}
-                <div className="w-[140px] bg-[#1E1E22] border border-sage-border/30 rounded-lg shadow-lg overflow-hidden shrink-0 relative scale-95">
-                  <div className="p-1.5 bg-sage-light/10 border-b border-sage-border/20 flex items-center gap-1">
-                    <Sparkles className="h-2.5 w-2.5 text-sage shrink-0" />
-                    <span className="text-[8px] font-bold text-zinc-300">Result</span>
-                  </div>
-                  <div className="p-2 flex flex-col gap-1">
-                    <div className="flex justify-between items-center text-[8px] text-zinc-400">
-                      <span>EGR achieved</span>
-                      <span className="font-bold text-sage">13.2%</span>
-                    </div>
-                    <div className="w-full bg-[#161619] h-1 rounded-full overflow-hidden border border-[#2B2B30]/40">
-                      <div className="bg-sage h-full rounded-full" style={{ width: '82%' }} />
-                    </div>
-                    <div className="flex justify-between items-center text-[8px] mt-1">
-                      <span className="text-zinc-400">Delta YoY</span>
-                      <span className="font-bold text-sage bg-sage/10 px-1 py-0.5 rounded font-mono">+18%</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Mock Hints */}
-              <div className="text-[7.5px] font-mono text-zinc-500 text-center border-t border-[#2B2B30]/40 pt-2 shrink-0">
-                Visualizing Scenario comparison mode side-by-side
-              </div>
-            </div>
-
-            {/* Bullet feature logs */}
-            <div className="grid grid-cols-3 gap-4 border-t border-[#1F1F23] pt-8">
-              {[
-                { title: 'Figma Canvas', desc: 'Drag-and-arrange metric nodes.' },
-                { title: 'Optimiser Solve', desc: 'Real-time Newton-Raphson.' },
-                { title: 'AI Engine Assistant', desc: 'natural-language briefings.' }
-              ].map((feat, idx) => (
-                <div key={idx} className="flex flex-col gap-2">
-                  <div className="h-6 w-6 rounded-lg bg-[#1E1E22] border border-[#2B2B30] flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-sage" />
-                  </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[11.5px] font-bold text-white">{feat.title}</span>
-                    <span className="text-[9.5px] text-zinc-400 leading-snug">{feat.desc}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
+          <div className="rounded-2xl border border-white/10 bg-white/[.03] p-5">
+            <TreePicture />
           </div>
 
-          {/* Bottom: Credits */}
-          <div className="text-[10px] text-zinc-500 font-mono flex items-center justify-between shrink-0 border-t border-[#1F1F23] pt-4 select-none relative z-20">
-            <span>Inferalytics © 2026</span>
-            <span className="hover:text-primary-foreground transition-colors cursor-pointer font-semibold">
-              Google DeepMind Team
-            </span>
-          </div>
+          <ul className="grid grid-cols-3 gap-5">
+            {POINTS.map(({ Icon, title, desc }) => (
+              <li key={title} className="flex flex-col gap-1.5">
+                <Icon className="h-[18px] w-[18px] text-[#8CC8FF]" />
+                <span className="text-[13px] font-semibold">{title}</span>
+                <span className="text-[12px] text-white/60 leading-snug">{desc}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Right Side: Authentication centered column (45% width) */}
-        <div className="flex-1 lg:w-[50%] xl:w-[45%] h-full flex items-center justify-center p-6 bg-warm-bg select-none relative z-10">
-          <div className="w-full max-w-[390px] animate-float-up">
-            {children}
-          </div>
-        </div>
+        <div className="text-[12px] text-white/45">© {new Date().getFullYear()} Inferalytics</div>
+      </div>
 
+      {/* Form column */}
+      <div className="flex-1 lg:w-[50%] xl:w-[45%] h-full overflow-y-auto flex flex-col items-center justify-center p-6">
+        <img src="/brand/inferalytics-logo-full.svg" alt="Inferalytics" className="h-7 w-auto mb-8 lg:hidden" />
+        <div className="relative w-full max-w-[390px] animate-float-up">
+          <div className={leaving ? 'v-leave-up' : ''} inert={leaving}>{children}</div>
+          {leaving && (
+            <div className="v-stg absolute inset-0 flex items-center justify-center gap-2.5 text-[14px] font-semibold text-ink" style={{ animationDelay: '180ms' }} role="status" data-testid="auth-leaving">
+              <span className="v-spin" />Opening your workspaces…
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

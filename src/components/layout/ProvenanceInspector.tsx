@@ -139,9 +139,9 @@ const renderFormattedText = (content: string) => {
     if (block.type === 'spacer') return <div key={`sp-${bIdx}`} className="h-1" />;
     if (block.type === 'code') {
       return (
-        <div key={`code-${bIdx}`} className="my-2 rounded-xl border border-warm-border bg-[#FAF9F7] overflow-hidden shadow-2xs select-text">
+        <div key={`code-${bIdx}`} className="my-2 rounded-xl border border-warm-border bg-[#F8FAFD] overflow-hidden shadow-2xs select-text">
           {block.language && block.language !== 'text' && block.language !== 'diagram' && (
-            <div className="px-3 py-1 bg-warm-bg/70 border-b border-warm-border/50 text-[9.5px] font-mono font-bold text-warm-muted uppercase">
+            <div className="px-3 py-1 bg-warm-bg/70 border-b border-warm-border/50 text-[11.5px] tabular-nums font-semibold text-warm-muted ">
               {block.language}
             </div>
           )}
@@ -153,7 +153,7 @@ const renderFormattedText = (content: string) => {
     }
     if (block.type === 'section-header') {
       return (
-        <div key={`sh-${bIdx}`} className="text-[12px] font-bold text-warm-text font-mono uppercase tracking-wide mt-2.5 mb-1 pt-1.5 border-t border-warm-border/40">
+        <div key={`sh-${bIdx}`} className="text-[12px] font-semibold text-warm-text tabular-nums   mt-2.5 mb-1 pt-1.5 border-t border-warm-border/40">
           {processInline(block.text)}
         </div>
       );
@@ -172,7 +172,7 @@ const renderFormattedText = (content: string) => {
         <div key={`tbl-${bIdx}`} className="my-2 overflow-x-auto rounded-xl border border-warm-border bg-white shadow-2xs">
           <table className="w-full text-left border-collapse text-[11px] font-sans">
             <thead>
-              <tr className="bg-[#FAF9F7] border-b border-warm-border text-[10px] font-mono uppercase text-warm-text font-bold">
+              <tr className="bg-[#F8FAFD] border-b border-warm-border text-[11.5px] tabular-nums  text-warm-text font-semibold">
                 {block.headers.map((h, hIdx) => (
                   <th key={hIdx} className={`py-2 px-2.5 ${hIdx > 0 ? 'text-right' : 'text-left'}`}>{processInline(h)}</th>
                 ))}
@@ -180,9 +180,9 @@ const renderFormattedText = (content: string) => {
             </thead>
             <tbody className="divide-y divide-warm-border/30">
               {block.rows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-[#FFF2EE]/25 transition-colors">
+                <tr key={rIdx} className="hover:bg-[#EAF2FE]/25 transition-colors">
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className={`py-1.5 px-2.5 text-warm-text ${cIdx > 0 ? 'text-right font-mono font-medium' : 'text-left font-sans'}`}>
+                    <td key={cIdx} className={`py-1.5 px-2.5 text-warm-text ${cIdx > 0 ? 'text-right tabular-nums font-medium' : 'text-left font-sans'}`}>
                       {processInline(cell)}
                     </td>
                   ))}
@@ -278,7 +278,7 @@ export default function ProvenanceInspector() {
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to AI Engine
         </button>
-        <span className="text-[10px] font-mono text-warm-muted bg-peach-light border border-peach/20 px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">
+        <span className="text-[11.5px] tabular-nums text-warm-muted bg-peach-light border border-peach/20 px-2 py-0.5 rounded-full   font-semibold">
           Provenance
         </span>
       </div>
@@ -287,23 +287,23 @@ export default function ProvenanceInspector() {
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 custom-scrollbar">
         {/* Title */}
         <div className="flex flex-col">
-          <span className="text-[10px] text-warm-muted font-bold uppercase tracking-wider">Inspecting Metric</span>
+          <span className="text-[11.5px] text-warm-muted font-semibold  ">Inspecting Metric</span>
           <h2 className="text-[16px] font-bold text-warm-text">{metric} Outcome</h2>
         </div>
 
         {/* Parameter Editor Card */}
         {isEditable ? (
-          <div className="bg-white border border-warm-border/80 rounded-2xl p-3 flex flex-col gap-2 shadow-sm animate-float-up">
+          <div className="bg-white border border-warm-border/80 rounded-[12px] p-3 flex flex-col gap-2 shadow-sm animate-float-up">
             <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-bold text-warm-text uppercase">Modify Parameter</span>
-              <span className="text-[9px] text-brand-indigo font-mono bg-lavender/30 px-2 py-0.5 rounded-full font-bold">Interactive ECR</span>
+              <span className="text-[11.5px] font-semibold text-warm-text ">Modify Parameter</span>
+              <span className="text-[9px] text-brand-indigo tabular-nums bg-lavender/30 px-2 py-0.5 rounded-full font-bold">Interactive ECR</span>
             </div>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={editVal}
                 onChange={(e) => setEditVal(e.target.value)}
-                className="flex-1 px-3 py-1.5 border border-warm-border rounded-xl text-[12px] font-mono text-warm-text focus:outline-none focus:border-brand-indigo focus:ring-1 focus:ring-brand-indigo"
+                className="flex-1 px-3 py-1.5 border border-warm-border rounded-xl text-[12px] tabular-nums text-warm-text focus:outline-none focus:border-brand-indigo focus:ring-1 focus:ring-brand-indigo"
                 placeholder={`Enter new ${metric} value...`}
               />
               <button
@@ -318,11 +318,11 @@ export default function ProvenanceInspector() {
             </span>
           </div>
         ) : (
-          <div className="bg-secondary/40 border border-warm-border/60 rounded-2xl p-3 flex flex-col gap-1.5 shadow-sm animate-float-up">
-            <span className="text-[10px] font-bold text-warm-muted uppercase">Computed Outcome</span>
+          <div className="bg-secondary/40 border border-warm-border/60 rounded-[12px] p-3 flex flex-col gap-1.5 shadow-sm animate-float-up">
+            <span className="text-[11.5px] font-semibold text-warm-muted ">Computed Outcome</span>
             <div className="flex items-center justify-between">
-              <span className="text-[14px] font-bold font-mono text-warm-text">{currentMetricVal}</span>
-              <span className="text-[9.5px] font-mono text-sage bg-sage-light border border-sage-border px-2 py-0.5 rounded-full font-bold">ECR Derived</span>
+              <span className="text-[14px] font-bold tabular-nums text-warm-text">{currentMetricVal}</span>
+              <span className="text-[9.5px] tabular-nums text-sage bg-sage-light border border-sage-border px-2 py-0.5 rounded-full font-bold">ECR Derived</span>
             </div>
             <span className="text-[9px] text-warm-muted leading-relaxed">
               This outcome is a derived structural calculation of the world model and cannot be edited directly. To adjust, modify the inputs above.
@@ -331,29 +331,29 @@ export default function ProvenanceInspector() {
         )}
 
         {/* Computational Lineage Details Card */}
-        <div className="bg-white border border-warm-border/80 rounded-2xl p-3.5 flex flex-col gap-3.5 shadow-sm">
-          <div className="flex items-center gap-1.5 text-brand-indigo font-bold text-[11px] uppercase tracking-wide border-b border-warm-bg pb-2">
+        <div className="bg-white border border-warm-border/80 rounded-[12px] p-3.5 flex flex-col gap-3.5 shadow-sm">
+          <div className="flex items-center gap-1.5 text-brand-indigo font-semibold text-[11px]   border-b border-warm-bg pb-2">
             <Database className="h-3.5 w-3.5 shrink-0" />
             <span>Computational Lineage</span>
           </div>
 
           <div className="flex flex-col gap-2.5 text-[11.5px] leading-relaxed text-warm-text">
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Data Source Origin:</span>
-              <span className="font-mono text-[11px] block mt-0.5 bg-warm-bg/40 px-2 py-1 rounded border border-warm-border/30 text-warm-text truncate" title={info.source}>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Data Source Origin:</span>
+              <span className="tabular-nums text-[11px] block mt-0.5 bg-warm-bg/40 px-2 py-1 rounded border border-warm-border/30 text-warm-text truncate" title={info.source}>
                 {info.source}
               </span>
             </div>
 
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Calculation Method:</span>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Calculation Method:</span>
               <span className="block mt-0.5 font-semibold text-warm-text">
                 {info.method}
               </span>
             </div>
 
             <div>
-              <span className="text-warm-muted font-semibold block text-[10px] uppercase">Verification & Accuracy:</span>
+              <span className="text-warm-muted font-semibold block text-[11.5px] ">Verification & Accuracy:</span>
               <span className="block mt-0.5 text-warm-muted text-[11px]">
                 {info.accuracy}
               </span>
@@ -372,7 +372,7 @@ export default function ProvenanceInspector() {
         </div>
 
         {/* AI Conversation Section */}
-        <div className="flex items-center gap-1.5 text-brand-indigo font-bold text-[11px] uppercase tracking-wide border-t border-warm-border/40 pt-4 mt-1">
+        <div className="flex items-center gap-1.5 text-brand-indigo font-semibold text-[11px]   border-t border-warm-border/40 pt-4 mt-1">
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span>Lineage Conversation</span>
         </div>
@@ -387,7 +387,7 @@ export default function ProvenanceInspector() {
               }`}
             >
               {msg.isTyping ? (
-                <div className="bg-white border border-warm-border px-3.5 py-2.5 rounded-2xl rounded-bl-sm shadow-sm flex items-center gap-1">
+                <div className="bg-white border border-warm-border px-3.5 py-2.5 rounded-[12px] rounded-bl-sm shadow-sm flex items-center gap-1">
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '0ms' }} />
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '150ms' }} />
                   <span className="h-1.5 w-1.5 bg-brand-indigo rounded-full animate-typing-dot" style={{ animationDelay: '300ms' }} />
@@ -396,8 +396,8 @@ export default function ProvenanceInspector() {
                 <div
                   className={`px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-sm border ${
                     isAI
-                      ? 'bg-white border-warm-border text-warm-text rounded-2xl rounded-bl-sm'
-                      : 'bg-lavender/30 border-lavender/50 text-brand-indigo rounded-2xl rounded-br-sm'
+                      ? 'bg-white border-warm-border text-warm-text rounded-[12px] rounded-bl-sm'
+                      : 'bg-lavender/30 border-lavender/50 text-brand-indigo rounded-[12px] rounded-br-sm'
                   }`}
                   style={{ whiteSpace: 'pre-wrap' }}
                 >
@@ -436,7 +436,7 @@ export default function ProvenanceInspector() {
             className="w-full px-3 py-2 text-[12.5px] text-warm-text bg-transparent placeholder-warm-muted border-none outline-none focus:ring-0 resize-none max-h-16 disabled:opacity-50"
           />
           <div className="px-3 pb-1.5 flex justify-between items-center bg-transparent">
-            <span className="text-[9px] text-warm-muted font-mono font-medium">
+            <span className="text-[9px] text-warm-muted tabular-nums font-medium">
               Press ⏎ to send
             </span>
             <button

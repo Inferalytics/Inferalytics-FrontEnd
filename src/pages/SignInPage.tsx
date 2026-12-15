@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useSignIn } from '@clerk/clerk-react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Sparkles, AlertCircle, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { Sparkles, Eye, EyeOff } from 'lucide-react';
 import AuthLayout from '../components/layout/AuthLayout';
+import { AuthError, AuthSubmit } from '../components/v4/AuthForm';
+import { afterExit } from '../lib/motion';
 
 export default function SignInPage() {
   const { isLoaded, signIn, setActive } = useSignIn();
@@ -17,11 +19,14 @@ export default function SignInPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [needsSecondFactor, setNeedsSecondFactor] = useState(false);
   const [code, setCode] = useState('');
 
   const completeSignIn = async (createdSessionId: string | null) => {
     if (!setActive || !createdSessionId) return;
+    setLeaving(true);
+    await afterExit(260);
     await setActive({ session: createdSessionId });
     navigate('/');
   };
@@ -48,6 +53,7 @@ export default function SignInPage() {
         setError('Verification or additional steps required.');
       }
     } catch (err: any) {
+      setLeaving(false);
       setError(err.errors?.[0]?.message || 'Invalid email or password. Please try again.');
     } finally {
       setLoading(false);
@@ -73,6 +79,7 @@ export default function SignInPage() {
         setError('Verification or additional steps required.');
       }
     } catch (err: any) {
+      setLeaving(false);
       setError(err.errors?.[0]?.message || 'Invalid or expired code. Please try again.');
     } finally {
       setLoading(false);
@@ -81,10 +88,10 @@ export default function SignInPage() {
 
   if (needsSecondFactor) {
     return (
-      <AuthLayout>
+      <AuthLayout leaving={leaving}>
         <div className="w-full flex flex-col gap-6 px-2 md:px-4">
           <div className="flex flex-col gap-2">
-            <h2 className="text-[24px] font-extrabold text-warm-text leading-tight tracking-tight font-sans">
+            <h2 className="text-[24px] font-bold text-ink leading-tight tracking-tight font-sans">
               Check your email
             </h2>
             <p className="text-[13px] text-warm-muted leading-relaxed">
@@ -92,16 +99,11 @@ export default function SignInPage() {
             </p>
           </div>
 
-          {error && (
-            <div className="p-3.5 bg-destructive/10 border border-destructive/20 rounded-xl flex items-start gap-2.5 text-[11.5px] text-destructive">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+          <AuthError message={error} />
 
-          <form onSubmit={handleVerifyCode} className="flex flex-col gap-4.5">
+          <form onSubmit={handleVerifyCode} className="v-fade-in flex flex-col gap-4.5">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[10.5px] font-bold text-warm-muted uppercase tracking-wider pl-0.5">
+              <label className="text-[12.5px] font-semibold text-ink pl-0.5">
                 Verification Code
               </label>
               <input
@@ -116,14 +118,7 @@ export default function SignInPage() {
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={loading || !isLoaded}
-              className="w-full py-2.5 mt-2 rounded-xl bg-primary hover:opacity-90 active:opacity-100 text-primary-foreground text-[12.5px] font-bold shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
-              Verify
-            </button>
+            <AuthSubmit loading={loading} disabled={!isLoaded} busyLabel="Checking the code…">Verify</AuthSubmit>
           </form>
         </div>
       </AuthLayout>
@@ -131,7 +126,7 @@ export default function SignInPage() {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout leaving={leaving}>
       <div className="w-full flex flex-col gap-6 px-2 md:px-4">
 
         {/* Header / Welcoming titles */}
@@ -145,17 +140,12 @@ export default function SignInPage() {
         </div>
 
         {/* Error Notification */}
-        {error && (
-          <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-[12px] text-red-600">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
+        <AuthError message={error} />
 
         {/* Form elements */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono pl-0.5">
+            <label className="text-[12.5px] font-semibold text-ink pl-0.5">
               Email Address
             </label>
             <input
@@ -164,16 +154,16 @@ export default function SignInPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="robert@company.com"
-              className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+              className="w-full px-3.5 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between items-center pl-0.5">
-              <label className="text-[11px] font-bold text-warm-muted uppercase tracking-wider font-mono">
+              <label className="text-[12.5px] font-semibold text-ink">
                 Password
               </label>
-              <Link to="/forgot-password" className="text-[11px] text-[#FF5A1F] font-bold hover:underline">
+              <Link to="/forgot-password" className="text-[11px] text-[#0E6BD8] font-bold hover:underline">
                 Forgot password?
               </Link>
             </div>
@@ -184,7 +174,7 @@ export default function SignInPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#FF5A1F] focus:ring-2 focus:ring-[#FF5A1F]/20 transition-all font-sans"
+                className="w-full pl-3.5 pr-10 py-2.5 border border-warm-border bg-white rounded-xl text-[13px] text-warm-text placeholder:text-warm-muted/50 focus:outline-none focus:border-[#0E6BD8] focus:ring-2 focus:ring-[#0E6BD8]/20 transition-all font-sans"
               />
               <button
                 type="button"
@@ -196,21 +186,12 @@ export default function SignInPage() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading || !isLoaded}
-            className="w-full py-2.5 mt-2 rounded-xl bg-[#FF5A1F] hover:opacity-90 active:opacity-100 text-white text-[13px] font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            {loading ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
-            ) : null}
-            Sign In
-          </button>
+          <AuthSubmit loading={loading} disabled={!isLoaded} busyLabel="Signing in…">Sign In</AuthSubmit>
         </form>
 
         <div className="text-[12.5px] text-warm-muted border-t border-warm-border/60 pt-5">
           Don't have an account?{' '}
-          <Link to="/sign-up" className="text-[#FF5A1F] font-bold hover:underline">
+          <Link to="/sign-up" className="text-[#0E6BD8] font-bold hover:underline">
             Sign up
           </Link>
         </div>

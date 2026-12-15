@@ -28,10 +28,10 @@ export default function PipelineStepper({ phase }: { phase: PipelinePhase }) {
               aria-current={active ? 'step' : undefined}
               className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[10.5px] font-semibold border transition-all ${
                 active
-                  ? 'bg-[#FF5A1F] text-white border-[#FF5A1F] shadow-xs'
+                  ? 'bg-[#0E6BD8] text-white border-[#0E6BD8] shadow-xs'
                   : done
-                  ? 'bg-[#EBF4E8] text-[#2C6E25] border-[#C8E4C0]'
-                  : 'bg-white text-warm-muted border-[#E5E1D8]'
+                  ? 'bg-[#E9F7F0] text-[#0F7F4B] border-[#BFE6D3]'
+                  : 'bg-white text-warm-muted border-[#DCE3F0]'
               }`}
             >
               {done ? (
@@ -42,7 +42,7 @@ export default function PipelineStepper({ phase }: { phase: PipelinePhase }) {
               {step.label}
             </span>
             {i < STEPS.length - 1 && (
-              <span className={`h-px w-3 ${i < current ? 'bg-[#C8E4C0]' : 'bg-[#E5E1D8]'}`} />
+              <span className={`h-px w-3 ${i < current ? 'bg-[#BFE6D3]' : 'bg-[#DCE3F0]'}`} />
             )}
           </li>
         );

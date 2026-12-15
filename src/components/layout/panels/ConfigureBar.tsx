@@ -39,9 +39,9 @@ export default function ConfigureBar() {
   };
 
   return (
-    <div className="shrink-0 px-4 py-3 border-b border-[#FFD4C5] bg-[#FFF8F4] flex flex-col gap-2.5 animate-float-up">
+    <div className="shrink-0 px-4 py-3 border-b border-[#C9DCF7] bg-[#F8FAFD] flex flex-col gap-2.5 animate-float-up">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest font-extrabold px-2 py-0.5 rounded-md border text-[#FF5A1F] bg-[#FFF2EE] border-[#FFD4C5]/80 shrink-0">
+        <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums   font-extrabold px-2 py-0.5 rounded-md border text-[#0E6BD8] bg-[#EAF2FE] border-[#C9DCF7]/80 shrink-0">
           <SlidersHorizontal className="h-3 w-3" />
           Configure
         </span>
@@ -53,9 +53,9 @@ export default function ConfigureBar() {
       <div className="flex items-center gap-3 flex-wrap">
         {/* Growth target */}
         <label className="flex items-center gap-2 text-[11px] font-semibold text-warm-text">
-          <span className="text-[10px] font-bold text-warm-muted/80 uppercase tracking-wider font-mono">Growth target</span>
+          <span className="text-[11.5px] font-semibold text-warm-muted/80   tabular-nums">Growth target</span>
           <span className={`flex items-center h-8 rounded-lg border bg-white overflow-hidden transition-colors ${
-            pctValid ? 'border-[#E5E1D8] focus-within:border-[#FF5A1F]' : 'border-[#FCA5A5]'
+            pctValid ? 'border-[#DCE3F0] focus-within:border-[#0E6BD8]' : 'border-[#FCA5A5]'
           }`}>
             <input
               type="number"
@@ -65,21 +65,21 @@ export default function ConfigureBar() {
               value={Number.isFinite(egrPct) ? egrPct : ''}
               disabled={submitting}
               onChange={(e) => updateConfigureStep({ egrPct: e.target.value === '' ? NaN : Number(e.target.value) })}
-              className="w-16 h-full px-2.5 text-[12px] font-mono font-bold text-warm-text text-right focus:outline-none disabled:opacity-60"
+              className="w-16 h-full px-2.5 text-[12px] tabular-nums font-bold text-warm-text text-right focus:outline-none disabled:opacity-60"
             />
-            <span className="px-2 h-full flex items-center text-[11px] font-mono text-warm-muted bg-[#FAF9F7] border-l border-[#E5E1D8]">%</span>
+            <span className="px-2 h-full flex items-center text-[11px] tabular-nums text-warm-muted bg-[#F8FAFD] border-l border-[#DCE3F0]">%</span>
           </span>
         </label>
 
         {/* Strategy */}
         <label className="flex items-center gap-2 text-[11px] font-semibold text-warm-text">
-          <span className="text-[10px] font-bold text-warm-muted/80 uppercase tracking-wider font-mono">Strategy</span>
+          <span className="text-[11.5px] font-semibold text-warm-muted/80   tabular-nums">Strategy</span>
           <select
             value={strategy}
             disabled={submitting}
             onChange={(e) => updateConfigureStep({ strategy: e.target.value as GrowthStrategy })}
             title={STRATEGIES.find(s => s.value === strategy)?.hint}
-            className="h-8 px-2.5 rounded-lg border border-[#E5E1D8] bg-white text-[11.5px] font-semibold text-warm-text focus:outline-none focus:border-[#FF5A1F] cursor-pointer disabled:opacity-60"
+            className="h-8 px-2.5 rounded-lg border border-[#DCE3F0] bg-white text-[11.5px] font-semibold text-warm-text focus:outline-none focus:border-[#0E6BD8] cursor-pointer disabled:opacity-60"
           >
             {STRATEGIES.map(s => (
               <option key={s.value} value={s.value}>{s.label}</option>
@@ -89,7 +89,7 @@ export default function ConfigureBar() {
 
         {/* Locked count */}
         <span className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-semibold ${
-          locked.length > 0 ? 'bg-[#FFEFD6] border-[#F5C77E] text-[#92400E]' : 'bg-white border-[#E5E1D8] text-warm-muted'
+          locked.length > 0 ? 'bg-[#FFEFD6] border-[#F5C77E] text-[#92400E]' : 'bg-white border-[#DCE3F0] text-warm-muted'
         }`}>
           <Lock className="h-3 w-3" />
           {locked.length} of {items.length} locked
@@ -97,7 +97,7 @@ export default function ConfigureBar() {
             <button
               type="button"
               onClick={() => updateConfigureStep({ locked: [] })}
-              className="ml-1 text-[10.5px] underline underline-offset-2 hover:text-[#FF5A1F] cursor-pointer"
+              className="ml-1 text-[10.5px] underline underline-offset-2 hover:text-[#0E6BD8] cursor-pointer"
             >
               Clear
             </button>
@@ -108,7 +108,7 @@ export default function ConfigureBar() {
 
         {(allLocked || !pctValid) && (
           <span className="text-[11px] text-[#DC2626] font-medium">
-            {allLocked ? 'Unlock at least one row to optimize.' : `Target must be between ${MIN_PCT}% and +${MAX_PCT}%.`}
+            {allLocked ? 'Unlock at least one row, so something can change.' : `Target must be between ${MIN_PCT}% and +${MAX_PCT}%.`}
           </span>
         )}
 
@@ -116,10 +116,10 @@ export default function ConfigureBar() {
           type="button"
           onClick={handleBuild}
           disabled={!canBuild}
-          className="flex items-center gap-1.5 h-8 px-4 rounded-lg bg-[#FF5A1F] hover:bg-[#E54E17] text-white text-[11.5px] font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-1.5 h-8 px-4 rounded-lg bg-[#0E6BD8] hover:bg-[#0B5FBF] text-white text-[11.5px] font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          <span>{submitting ? 'Optimizing…' : 'Build world model'}</span>
+          <span>{submitting ? 'Building…' : 'Build world model'}</span>
         </button>
       </div>
     </div>

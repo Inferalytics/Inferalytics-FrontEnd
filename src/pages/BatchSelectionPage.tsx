@@ -1,6 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, FolderOpen, ArrowRight, Loader2, AlertCircle, CheckCircle2, Sparkles, TrendingUp, DollarSign, Activity, Search, ChevronRight } from 'lucide-react';
+import { ArrowRight, AlertCircle, Sparkles, TrendingUp, DollarSign, Activity, Search, Paperclip, Upload, FileText, X, Trash2 } from 'lucide-react';
+import { AccountMenu } from '../components/layout/TopBar';
+import { Dialog } from '../components/v4/Menu';
+import { toast } from '../components/v4/Toast';
+import { afterExit } from '../lib/motion';
+import { setPendingStart } from '../lib/pendingStart';
 import api from '../api';
 import type { SessionBatch } from '../types/api';
 import { useStore } from '../store/useStore';
@@ -18,48 +23,35 @@ function formatDate(iso?: string) {
   }
 }
 
-// Curated starter templates with executive data models
+// Starting points: each one asks the advisor for a table, so it works like any other workspace
 const STARTER_WORKSPACES = [
   {
-    id: 'starter-healthcare',
-    name: 'Healthcare Macroeconomic Outlook (2020–2030)',
-    desc: 'CMS & BEA Historical Actuals, Personal Healthcare Projections, GDP Deflators & Price Indices',
-    icon: Activity,
-    badge: 'CMS / BEA Baseline',
-    highlight: '$7.36T Projections',
+    id: 'starter-healthcare', name: 'Healthcare spending outlook', icon: Activity, badge: 'Healthcare',
+    desc: 'National spending on hospital care, physician services, prescription drugs and other care',
+    question: 'Build a yearly table of US national health spending in $B, 2020 to 2024: hospital care, physician and clinical services, prescription drugs, and other care, with a calculated total. Fill it with your best estimates.',
   },
   {
-    id: 'starter-growth',
-    name: 'SaaS Revenue Growth & 12% Expansion Model',
-    desc: 'Total ARR scaling, Enterprise Tier Expansion, Net Dollar Retention (NDR) & Churn Reduction',
-    icon: TrendingUp,
-    badge: 'Growth Model',
-    highlight: '12% Annual Target',
+    id: 'starter-growth', name: 'SaaS revenue growth', icon: TrendingUp, badge: 'Growth',
+    desc: 'Recurring revenue by customer tier, ready for a 12% growth goal',
+    question: 'Build a yearly table of recurring revenue in $M for a SaaS company, 2020 to 2024: enterprise, mid-market and small business tiers, with a calculated total. Fill it with typical estimates. I want to plan 12% growth.',
   },
   {
-    id: 'starter-cost',
-    name: 'Operating Cost Optimization & Margin Structure',
-    desc: 'OpEx discipline, R&D vs S&M Allocation, Gross Margin % Expansion & Free Cash Flow',
-    icon: DollarSign,
-    badge: 'Cost Discipline',
-    highlight: '85.2% Margin Goal',
+    id: 'starter-cost', name: 'Operating cost plan', icon: DollarSign, badge: 'Costs',
+    desc: 'R&D, sales and marketing, and general costs, to see where savings would come from',
+    question: 'Build a yearly table of operating costs in $M for a software company, 2020 to 2024: research and development, sales and marketing, and general and administrative, with a calculated total. Fill it with typical estimates. I want to see where savings could come from.',
   },
   {
-    id: 'starter-pricing',
-    name: 'Price Elasticity & Inflation Sensitivity',
-    desc: 'Average Selling Price (ASP), Contract Volume Retention, Price Sensitivity & CPI-U Deflator',
-    icon: Sparkles,
-    badge: 'Price Sensitivity',
-    highlight: '-0.62 Elasticity',
+    id: 'starter-pricing', name: 'Pricing and volume', icon: Sparkles, badge: 'Pricing',
+    desc: 'Revenue by plan, with price and customers as context',
+    question: 'Build a yearly table for pricing decisions, 2020 to 2024: revenue in $M for the basic, standard and premium plans with a calculated total, and average price per month in $ as a context row that is not optimised. Fill it with typical estimates.',
   },
 ];
 
 export default function BatchSelectionPage() {
   const navigate = useNavigate();
-  const { createBatchApi, switchBatchApi, batches: storeBatches, setVisualTable, resetTableData } = useStore();
+  const { createBatchApi, switchBatchApi, deleteBatchApi, batches: storeBatches} = useStore();
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [batches, setBatches] = useState<SessionBatch[]>([]);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
@@ -126,154 +118,16 @@ export default function BatchSelectionPage() {
   };
 
   const handleSelectStarter = async (starter: typeof STARTER_WORKSPACES[0]) => {
+    if (selecting || !createBatchApi) return;
     setSelecting(starter.id);
+    setStartError('');
     try {
-      let createdId = '';
-      if (createBatchApi) {
-        createdId = await createBatchApi(starter.name);
-      } else {
-        const res = await api.createBatch(starter.name);
-        createdId = res.data.batch_id;
-        await api.switchBatch(createdId);
-      }
-
-      // Configure starter visual table
-      if (starter.id === 'starter-healthcare') {
-        resetTableData();
-      } else if (starter.id === 'starter-growth') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 1.12,
-          activeScenarioName: '12% Annual Growth Trajectory (2020–2030)',
-          rows: [
-            {
-              id: 'arr_total',
-              name: 'Total Annual Recurring Revenue (ARR)',
-              section: 'Revenue & Bookings ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 42.5, '2021': 54.8, '2022': 68.2, '2023': 76.4,
-                '2024': 85.6, '2025': 95.8, '2026': 107.3, '2027': 120.2,
-                '2028': 134.6, '2029': 150.8, '2030': 168.9
-              }
-            },
-            {
-              id: 'arr_ent',
-              name: 'Enterprise Tier ARR',
-              section: 'Revenue & Bookings ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 24.1, '2021': 32.5, '2022': 41.0, '2023': 46.8,
-                '2024': 53.4, '2025': 60.8, '2026': 69.4, '2027': 79.1,
-                '2028': 90.2, '2029': 102.8, '2030': 117.2
-              }
-            },
-            {
-              id: 'ndr',
-              name: 'Net Dollar Retention (NDR) %',
-              section: 'Key Performance Ratios',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 114.2, '2021': 116.5, '2022': 118.0, '2023': 119.5,
-                '2024': 121.0, '2025': 122.4, '2026': 123.8, '2027': 125.0,
-                '2028': 126.2, '2029': 127.5, '2030': 128.8
-              }
-            },
-            {
-              id: 'churn',
-              name: 'Gross Logo Churn Rate %',
-              section: 'Key Performance Ratios',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 6.8, '2021': 6.2, '2022': 5.8, '2023': 5.4,
-                '2024': 5.0, '2025': 4.7, '2026': 4.4, '2027': 4.2,
-                '2028': 4.0, '2029': 3.8, '2030': 3.6
-              }
-            }
-          ]
-        });
-      } else if (starter.id === 'starter-cost') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 0.95,
-          activeScenarioName: 'Operating Cost Optimization (2020–2030)',
-          rows: [
-            {
-              id: 'opex',
-              name: 'Total Operating Expenses (OpEx)',
-              section: 'Operating Expenses ($M)',
-              unit: '$M',
-              isCurrency: true,
-              values: {
-                '2020': 38.2, '2021': 46.5, '2022': 55.4, '2023': 52.6,
-                '2024': 49.8, '2025': 47.3, '2026': 45.0, '2027': 43.2,
-                '2028': 41.5, '2029': 40.0, '2030': 38.6
-              }
-            },
-            {
-              id: 'gross_margin',
-              name: 'Gross Margin %',
-              section: 'Margin & Profitability',
-              unit: '%',
-              isCurrency: false,
-              values: {
-                '2020': 71.4, '2021': 73.0, '2022': 74.8, '2023': 76.5,
-                '2024': 78.2, '2025': 79.8, '2026': 81.2, '2027': 82.5,
-                '2028': 83.6, '2029': 84.5, '2030': 85.2
-              }
-            }
-          ]
-        });
-      } else if (starter.id === 'starter-pricing') {
-        setVisualTable({
-          years: {
-            historical: ['2020', '2021', '2022'],
-            projected: ['2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']
-          },
-          growthMultiplier: 1.05,
-          activeScenarioName: 'Price Elasticity & Inflation Outlook (2020–2030)',
-          rows: [
-            {
-              id: 'asp',
-              name: 'Average Selling Price (ASP) ($/mo)',
-              section: 'Pricing & Unit Metrics',
-              unit: '$',
-              isCurrency: true,
-              values: {
-                '2020': 450.0, '2021': 480.0, '2022': 520.0, '2023': 565.0,
-                '2024': 610.0, '2025': 655.0, '2026': 705.0, '2027': 760.0,
-                '2028': 815.0, '2029': 875.0, '2030': 940.0
-              }
-            },
-            {
-              id: 'elasticity',
-              name: 'Price Elasticity Coefficient (e)',
-              section: 'Elasticity & Sensitivity',
-              unit: 'Index',
-              isCurrency: false,
-              values: {
-                '2020': -0.72, '2021': -0.68, '2022': -0.65, '2023': -0.62,
-                '2024': -0.60, '2025': -0.58, '2026': -0.56, '2027': -0.55,
-                '2028': -0.54, '2029': -0.52, '2030': -0.51
-              }
-            }
-          ]
-        });
-      }
-
-      navigate(`/dashboard/conversation${createdId ? `?batch=${createdId}` : ''}`);
+      const id = await createBatchApi(starter.name);
+      setPendingStart(id, starter.question);
+      navigate(`/dashboard/conversation?batch=${id}`);
     } catch {
-      navigate('/dashboard/conversation');
+      setStartError('Could not create the workspace. Please try again.');
+      setSelecting(null);
     }
   };
 
@@ -296,232 +150,211 @@ export default function BatchSelectionPage() {
     b.batch_name.toLowerCase().includes(filter.toLowerCase())
   );
 
-  if (loading) {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center bg-warm-gradient font-sans">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-[#FF5A1F]" />
-          <span className="text-[13.5px] text-warm-muted font-medium">Loading decision workspaces...</span>
-        </div>
-      </div>
-    );
-  }
+  // ── Start: a question (and optional file) creates a workspace and hands both to the conversation ──
+  // A question carried over from the landing page pre-fills the box
+  const [question, setQuestion] = useState(() => {
+    try {
+      const q = sessionStorage.getItem('inferalytics-ask') || '';
+      if (q) sessionStorage.removeItem('inferalytics-ask');
+      return q;
+    } catch { return ''; }
+  });
+  const [startFile, setStartFile] = useState<File | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState('');
+  const [toDelete, setToDelete] = useState<SessionBatch | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const askRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => { if (question) askRef.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const nameFrom = (q: string, f: File | null) => {
+    const base = q.trim().replace(/\s+/g, ' ');
+    if (base) {
+      const short = base.length > 48 ? `${base.slice(0, 46).replace(/\s+\S*$/, '')}…` : base;
+      return short.charAt(0).toUpperCase() + short.slice(1).replace(/[?.!]+$/, '');
+    }
+    return f ? f.name.replace(/\.[^.]+$/, '') : `Workspace ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  };
+
+  const start = async (q = question) => {
+    if ((!q.trim() && !startFile) || starting || !createBatchApi) return;
+    setStarting(true);
+    setStartError('');
+    try {
+      const id = await createBatchApi(nameFrom(q, startFile));
+      setPendingStart(id, q.trim(), startFile);
+      navigate(`/dashboard/conversation?batch=${id}`);
+    } catch {
+      setStartError('Could not create the workspace. Please try again.');
+      setStarting(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!toDelete || !deleteBatchApi) return;
+    setDeleting(true);
+    try {
+      const gone = toDelete;
+      const ok = await deleteBatchApi(gone.batch_id);
+      setToDelete(null);
+      toast(ok ? `Deleted “${gone.batch_name}”` : `The server could not delete “${gone.batch_name}”. It may come back when you reload.`, { tone: ok ? 'ok' : 'err' });
+      setRemoving(gone.batch_id);
+      await afterExit(200);
+      setBatches(prev => prev.filter(b => b.batch_id !== gone.batch_id));
+      setRemoving(null);
+    } finally { setDeleting(false); }
+  };
+
+  const PROMPTS = [
+    'Plan our operating expenses for the next three years',
+    'Help me hit a growth target next year',
+    'Help me reduce operating costs',
+    'I want to test raising prices',
+  ];
+  const PROMPT_LABEL = ['Plan operating expenses', 'Hit a growth target', 'Reduce operating costs', 'Test a price change'];
+
+  const sorted = [...filteredBatches].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
 
   return (
-    <div className="min-h-screen w-screen bg-warm-gradient px-4 py-10 sm:px-8 flex flex-col items-center justify-start font-sans select-none overflow-y-auto custom-scrollbar">
-      <div className="w-full max-w-4xl flex flex-col gap-8 animate-fade-in">
+    <div className="min-h-screen w-full bg-page flex flex-col">
+      <header className="h-[52px] shrink-0 bg-white border-b border-line flex items-center justify-between px-4">
+        <img src="/brand/inferalytics-logo-full.svg" alt="Inferalytics" className="h-6 w-auto" />
+        <AccountMenu />
+      </header>
 
-        {/* ── Brand Header ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-warm-border/60">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-3">
-              <img src="/logo-side.png" alt="Inferalytics" className="h-8 sm:h-9 w-auto object-contain" />
+      <main className="flex-1 w-full flex flex-col items-center px-4 pt-[9vh] pb-16">
+        <h1 className="v-stg text-[30px] font-bold tracking-[-0.02em] text-ink text-center">What do you want to create?</h1>
+        <p className="v-stg text-[15px] text-ink-muted mt-1.5 mb-6 text-center" style={{ animationDelay: '60ms' }}>
+          Describe a decision or a plan. I'll sketch the table while we talk.
+        </p>
+
+        <div
+          className="v-stg w-full max-w-[680px] bg-white border border-line rounded-[10px] shadow-[var(--sh2)] pt-3.5 pb-2.5 pl-[18px] pr-3.5 focus-within:border-[#B9CCEA] focus-within:shadow-[var(--sh3)] transition-shadow"
+          style={{ animationDelay: '120ms' }}
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setStartFile(f); }}
+        >
+          {startFile && (
+            <div className="v-fade-in mb-2 inline-flex items-center gap-2 h-7 pl-2.5 pr-1 rounded-md border border-[#A9DCC3] bg-[#F6FCF9] text-[12.5px] text-[var(--file)]">
+              <FileText className="h-3.5 w-3.5" />
+              <span className="max-w-[260px] truncate">{startFile.name}</span>
+              <button className="v-ib sm !w-5 !h-5" aria-label="Remove file" onClick={() => setStartFile(null)}><X /></button>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-warm-text tracking-tight mt-2">
-              Decision Workspaces
-            </h1>
-            <p className="text-[13.5px] text-warm-muted leading-relaxed max-w-xl">
-              Launch a pre-configured decision template, reopen an active batch, or create a custom model.
-            </p>
-          </div>
-
-          <button
-            onClick={() => setShowCreateForm(!showCreateForm)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FF5A1F] hover:opacity-90 text-white text-[13px] font-bold shadow-xs cursor-pointer transition-all shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{showCreateForm ? 'Close Form' : 'New Custom Workspace'}</span>
-          </button>
-        </div>
-
-        {error && (
-          <div className="flex items-center gap-2 text-[13px] text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {error}
-          </div>
-        )}
-
-        {/* ── Create New Custom Form (Collapsible) ── */}
-        {showCreateForm && (
-          <form onSubmit={handleCreateBatch} className="flex flex-col gap-4 border border-warm-border bg-white rounded-2xl p-6 shadow-card animate-float-up">
-            <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center">
-                <FolderOpen className="h-4 w-4 text-[#FF5A1F]" />
-              </div>
-              <div>
-                <h3 className="text-[14px] font-bold text-warm-text">Create Custom Workspace</h3>
-                <p className="text-[12px] text-warm-muted">Enter a project name to start an isolated decision batch.</p>
-              </div>
-            </div>
-
-            <input
-              type="text"
-              placeholder="e.g. Healthcare Analysis 2025–2030 or Q4 Pricing Model"
-              value={newBatchName}
-              onChange={(e) => setNewBatchName(e.target.value)}
-              autoFocus
-              disabled={creating}
-              className="w-full text-[13.5px] border border-warm-border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-[#FF5A1F]/30 focus:border-[#FF5A1F] placeholder:text-warm-muted/60 disabled:opacity-60 font-sans"
-            />
-
-            {createError && (
-              <p className="text-[12px] text-red-500 flex items-center gap-1.5">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                {createError}
-              </p>
-            )}
-
-            <div className="flex gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => { setShowCreateForm(false); setNewBatchName(''); setCreateError(''); }}
-                disabled={creating}
-                className="flex-1 text-[13px] font-semibold text-warm-text border border-warm-border rounded-xl py-2.5 hover:bg-warm-bg transition-colors disabled:opacity-60 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={creating || !newBatchName.trim()}
-                className="flex-1 flex items-center justify-center gap-2 text-[13px] font-bold text-white bg-[#FF5A1F] rounded-xl py-2.5 hover:opacity-90 shadow-xs transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {creating ? (
-                  <><Loader2 className="h-4 w-4 animate-spin" /> Creating…</>
-                ) : (
-                  <><CheckCircle2 className="h-4 w-4" /> Create &amp; Open Workspace</>
-                )}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* ── Section 1: Pre-Configured Starter Templates ── */}
-        <div className="flex flex-col gap-3.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-bold text-warm-muted uppercase tracking-wider font-mono">
-              Pre-Configured Decision Templates
-            </span>
-            <span className="text-[11px] text-warm-muted">Instant launch with real structured data</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {STARTER_WORKSPACES.map((starter) => {
-              const Icon = starter.icon;
-              const isSelecting = selecting === starter.id;
-              return (
-                <div
-                  key={starter.id}
-                  onClick={() => handleSelectStarter(starter)}
-                  className={`flex flex-col justify-between p-5 sm:p-6 rounded-2xl border border-warm-border bg-white hover:border-[#FF5A1F] hover:shadow-card hover:-translate-y-0.5 text-left transition-all duration-200 cursor-pointer group ${
-                    selecting && !isSelecting ? 'opacity-50 pointer-events-none' : ''
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="h-9 w-9 rounded-xl bg-[#FFF2EE] border border-[#FFD4C5] flex items-center justify-center shadow-2xs group-hover:bg-[#FF5A1F] transition-colors">
-                        <Icon className="h-4 w-4 text-[#FF5A1F] group-hover:text-white transition-colors" />
-                      </div>
-                      <span className="text-[10px] font-mono font-bold text-[#FF5A1F] bg-[#FFF2EE] px-2.5 py-0.5 rounded-full border border-[#FFD4C5]">
-                        {starter.badge}
-                      </span>
-                    </div>
-
-                    <h3 className="text-[15px] font-bold text-warm-text group-hover:text-[#FF5A1F] transition-colors leading-snug">
-                      {starter.name}
-                    </h3>
-                    <p className="text-[12.5px] text-warm-muted mt-1.5 leading-relaxed">
-                      {starter.desc}
-                    </p>
-                  </div>
-
-                  <div className="mt-5 pt-3.5 border-t border-warm-border/50 flex items-center justify-between">
-                    <span className="text-[11px] font-mono font-semibold text-warm-muted">
-                      {starter.highlight}
-                    </span>
-                    <span className="text-[12px] font-bold text-[#FF5A1F] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                      {isSelecting ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <>
-                          <span>Launch Model</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+          )}
+          <textarea
+            ref={askRef}
+            value={question}
+            onChange={e => setQuestion(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void start(); } }}
+            rows={2}
+            autoFocus
+            placeholder="e.g. Plan our operating expenses for the next three years"
+            aria-label="Describe what you want to create"
+            data-testid="start-input"
+            className="w-full border-0 resize-none bg-transparent text-[16px] leading-[1.5] min-h-[56px] text-ink placeholder:text-faint outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <input ref={fileRef} type="file" className="hidden" accept=".csv,.xlsx,.xls,.json" onChange={e => { const f = e.target.files?.[0]; if (f) setStartFile(f); e.target.value = ''; }} />
+            <button className="v-ib" onClick={() => fileRef.current?.click()} aria-label="Attach a file" title="Attach CSV, Excel or JSON"><Paperclip /></button>
+            <span className="flex-1 text-[12px] text-faint hidden sm:block">Enter to start · Shift+Enter for a new line · drop a file here</span>
+            <button className="v-btn primary" onClick={() => void start()} disabled={(!question.trim() && !startFile) || starting} data-testid="start-go">
+              {starting ? <><span className="v-spin" />Creating your workspace…</> : <>Start<ArrowRight /></>}
+            </button>
           </div>
         </div>
+        {startError && <div role="alert" className="v-shake mt-3 text-[13px] text-err flex items-center gap-1.5"><AlertCircle className="h-4 w-4" />{startError}</div>}
 
-        {/* ── Section 2: Existing Batches / Workspaces ── */}
-        {batches.length > 0 && (
-          <div className="flex flex-col gap-3.5 pt-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11.5px] font-bold text-warm-muted uppercase tracking-wider font-mono">
-                Existing Custom Batches ({batches.length})
-              </span>
-              {batches.length > 3 && (
-                <div className="relative">
-                  <Search className="h-3.5 w-3.5 text-warm-muted absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    placeholder="Search workspaces..."
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 text-[12px] border border-warm-border bg-white rounded-xl outline-none focus:border-[#FF5A1F] w-48 font-sans placeholder:text-warm-muted/60"
-                  />
-                </div>
-              )}
+        <div className="v-stg flex gap-2 flex-wrap justify-center mt-4 max-w-[720px]" style={{ animationDelay: '200ms' }}>
+          {PROMPTS.map((p, i) => (
+            <button key={p} className="v-chip" onClick={() => { setQuestion(p); void start(p); }} disabled={starting}>{PROMPT_LABEL[i]}</button>
+          ))}
+          <button className="v-chip file" onClick={() => fileRef.current?.click()}><Upload />Start from a file</button>
+        </div>
+
+        <div className="v-stg w-full max-w-[880px] grid md:grid-cols-[1fr_300px] gap-6 mt-12" style={{ animationDelay: '280ms' }}>
+          <section aria-labelledby="tpl-h">
+            <div className="flex items-baseline justify-between mb-2.5">
+              <h2 id="tpl-h" className="v-label">Start from a template</h2>
+              <span className="text-[12px] text-faint">Starts with estimates you can replace</span>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
-              {filteredBatches.map((batch) => {
-                const isActive = batch.batch_id === activeBatchId;
-                const isSelecting = selecting === batch.batch_id;
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              {STARTER_WORKSPACES.map(st => {
+                const Icon = st.icon;
+                const isSel = selecting === st.id;
                 return (
-                  <div
-                    key={batch.batch_id}
-                    onClick={() => handleSelectBatch(batch.batch_id)}
-                    className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer shadow-2xs ${
-                      isActive
-                        ? 'border-[#FF5A1F] bg-[#FFF2EE] ring-1 ring-[#FF5A1F]/30'
-                        : 'border-warm-border bg-white hover:border-[#FFD4C5] hover:bg-[#FAF9F7]'
-                    } ${selecting && !isSelecting ? 'opacity-50 pointer-events-none' : ''}`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="h-8 w-8 rounded-xl bg-warm-bg flex items-center justify-center shrink-0">
-                        <FolderOpen className="h-4 w-4 text-[#FF5A1F]" />
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[13.5px] font-bold text-warm-text truncate">{batch.batch_name}</span>
-                          {isActive && (
-                            <span className="text-[9.5px] font-bold text-[#FF5A1F] bg-[#FFD4C5] px-1.5 py-0.2 rounded-full shrink-0">
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-warm-muted font-mono">{formatDate(batch.created_at)}</span>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 pl-2">
-                      {isSelecting ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-[#FF5A1F]" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 text-warm-muted" />
-                      )}
-                    </div>
-                  </div>
+                  <button key={st.id} className="v-tile" onClick={() => void handleSelectStarter(st)} disabled={!!selecting} data-testid={`tpl-${st.id}`}>
+                    <span className="flex items-center gap-2">
+                      <span className="w-7 h-7 rounded-md bg-tint text-btn grid place-items-center shrink-0"><Icon className="h-4 w-4" /></span>
+                      <span className="v-tag blue">{st.badge}</span>
+                      {isSel && <span className="v-spin ml-auto" />}
+                    </span>
+                    <b className="text-[14px] text-ink mt-1.5 leading-snug">{st.name}</b>
+                    <span className="text-[12.5px] text-ink-muted leading-snug">{st.desc}</span>
+                  </button>
                 );
               })}
             </div>
-          </div>
-        )}
+          </section>
 
-      </div>
+          <section aria-labelledby="recent-h" className="min-w-0">
+            <div className="flex items-baseline justify-between mb-2.5">
+              <h2 id="recent-h" className="v-label">Recent workspaces</h2>
+              <button className="text-[12.5px] font-semibold text-btn hover:underline" onClick={() => setShowCreateForm(!showCreateForm)} data-testid="new-empty">
+                {showCreateForm ? 'Cancel' : 'New empty'}
+              </button>
+            </div>
+
+            {showCreateForm && (
+              <form onSubmit={handleCreateBatch} className="v-fade-in flex gap-1.5 mb-2.5">
+                <input className="v-input" autoFocus placeholder="Workspace name" value={newBatchName} onChange={e => setNewBatchName(e.target.value)} disabled={creating} />
+                <button className="v-btn primary sm !h-[34px]" disabled={creating || !newBatchName.trim()}>{creating ? <span className="v-spin" /> : 'Create'}</button>
+              </form>
+            )}
+            {createError && <div role="alert" className="v-shake mb-2 text-[12.5px] text-err">{createError}</div>}
+
+            {batches.length > 4 && (
+              <div className="relative mb-2">
+                <Search className="absolute left-2.5 top-[9px] h-4 w-4 text-faint" />
+                <input className="v-input pl-8" placeholder="Search workspaces" value={filter} onChange={e => setFilter(e.target.value)} />
+              </div>
+            )}
+
+            <div className="v-card divide-y divide-line2 overflow-hidden">
+              {loading && <div className="px-3.5 py-3 text-[13px] text-faint flex items-center gap-2"><span className="v-spin" />Loading…</div>}
+              {!loading && sorted.length === 0 && (
+                <div className="px-3.5 py-4 text-[13px] text-faint">{filter ? 'No workspaces match.' : 'Nothing yet — your workspaces will appear here.'}</div>
+              )}
+              {sorted.slice(0, 12).map(b => (
+                <div key={b.batch_id} className={`v-fade-in group flex items-center hover:bg-page ${removing === b.batch_id ? 'v-row-out' : ''}`}>
+                  <button className="flex-1 min-w-0 text-left px-3.5 py-2.5" onClick={() => void handleSelectBatch(b.batch_id)} data-testid="recent-item">
+                    <span className="block text-[13.5px] text-ink truncate font-medium">{b.batch_name}</span>
+                    <span className="block text-[12px] text-faint">{formatDate(b.created_at)}{b.batch_id === activeBatchId ? ' · last opened' : ''}</span>
+                  </button>
+                  {selecting === b.batch_id
+                    ? <span className="v-spin mr-3" />
+                    : (
+                      <button className="v-ib sm mr-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label={`Delete ${b.batch_name}`} title="Delete" onClick={() => setToDelete(b)}>
+                        <Trash2 />
+                      </button>
+                    )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <Dialog open={!!toDelete} onClose={() => setToDelete(null)}>
+        <h3>Delete “{toDelete?.batch_name}”?</h3>
+        <p>The workspace, its table, scenarios and conversation are removed for good.</p>
+        <div className="da">
+          <button className="v-btn sec" onClick={() => setToDelete(null)}>Cancel</button>
+          <button className="v-btn danger" onClick={() => void confirmDelete()} disabled={deleting}>{deleting ? <span className="v-spin" /> : 'Delete workspace'}</button>
+        </div>
+      </Dialog>
     </div>
   );
 }

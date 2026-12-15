@@ -1,20 +1,15 @@
 import { useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { useUi } from '../store/useUi';
+import { ROUTE, canonicalTab, type View } from './routes';
+export { ROUTE, LEGACY_TAB, canonicalTab, viewNow, viewPath, type View } from './routes';
 
-/** The app's views and the route each one lives on. */
-export const ROUTE = {
-  table: 'conversation',
-  results: 'world-model',
-  scenarios: 'learning',
-  forecast: 'forecast',
-  structure: 'dimensions',
-  optimiser: 'scenarios',
-  records: 'batch',
-  setup: 'setup',
-} as const;
-export type View = keyof typeof ROUTE;
+/** The view of the open workspace, from the address (old addresses included). */
+export function useTab(): View {
+  const { tab } = useParams<{ tab: string }>();
+  return canonicalTab(tab) ?? 'table';
+}
 
 /** Go to another view of the open workspace, optionally to one scenario or one row in it. */
 export function useGo() {

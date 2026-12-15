@@ -238,7 +238,7 @@ export default function ProvenanceInspector() {
       ? `${optimisationResult.converged ? 'Converged' : 'Did not converge'} in ${optimisationResult.durationMs}ms`
       : 'Run the optimiser from the IPS Engine screen to compute this',
     method: optimisationResult ? `${optimisationResult.method} Solver` : 'Not yet computed',
-    link: '/dashboard/ips-engine'
+    link: '/dashboard/optimiser'
   };
 
   const conversation = provenanceConversations[key] || [

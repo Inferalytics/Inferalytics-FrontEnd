@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Sparkles, Download, Layers, ArrowRight, Table2, Network, LayoutGrid, Scale } from 'lucide-react';
+import { Sparkles, Download, Layers, ArrowRight, Table2, Network, LayoutGrid } from 'lucide-react';
 import { useStore } from '../../../store/useStore';
 import { useCellFlash, usePresence, useSwap } from '../../../lib/motion';
 import { Breakdown, ResultsKpis, TreeCanvas, RowInspector, treeRows, type ResultRow } from '../../v4/ResultsViews';
@@ -46,7 +46,6 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
     tableWorkspaceViewMode,
     setTableWorkspaceViewMode,
     worldModelLoading,
-    isAwaitingDataSelection,
     worldModelSubView,
     setWorldModelSubView,
     configureStep,
@@ -258,36 +257,9 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <div className="v-seg" role="group" aria-label="View">
-              <button aria-pressed={tableWorkspaceViewMode === 'grid'} onClick={() => setTableWorkspaceViewMode('grid')} data-testid="mode-grid">
-                <Table2 />Table
-              </button>
-              <button
-                aria-pressed={tableWorkspaceViewMode === 'world_model'}
-                onClick={() => !isAwaitingDataSelection && setTableWorkspaceViewMode('world_model')}
-                disabled={isAwaitingDataSelection}
-                title={isAwaitingDataSelection ? 'Answer the data source question first' : 'Drivers behind the result'}
-                className={isAwaitingDataSelection ? 'opacity-40 cursor-not-allowed' : ''}
-                data-testid="mode-world"
-              >
-                <Layers />World model
-              </button>
-              <button aria-pressed={tableWorkspaceViewMode === 'compare'} onClick={() => setTableWorkspaceViewMode('compare')} data-testid="mode-compare">
-                <Scale />Compare
-                {compared.length > 0 && <span className="v-tag blue" style={{ padding: '0 5px' }}>{compared.length}</span>}
-              </button>
-            </div>
             <button className="v-btn sec sm" onClick={handleExportCSV} title="Download CSV" data-testid="export-csv">
               <Download />Export
             </button>
-            {!configureStep && hasValidWorkspaceTable && (
-              <button
-                className="v-btn primary sm"
-                onClick={() => go(scenarioCount > 0 ? 'scenarios' : 'structure')}
-              >
-                {scenarioCount > 0 ? 'Scenarios' : 'Structure'}<ArrowRight />
-              </button>
-            )}
           </div>
         </div>
 

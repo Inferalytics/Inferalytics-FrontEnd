@@ -7,6 +7,7 @@ export interface Batch {
   name: string;
   status: 'active' | 'idle' | 'archived';
   meta?: string;
+  createdAt?: string;   // ISO, from the server
 }
 
 export type PipelinePhase = 'idle' | 'design' | 'data' | 'prepare' | 'configure' | 'optimise' | 'result';
@@ -130,6 +131,8 @@ export interface VisualTableWorkspaceState {
 export interface GlobalState {
   screen: number;
   batches: Batch[];
+  /** true once the workspace list has come back from the server (or failed to) */
+  batchesLoaded?: boolean;
   activeBatchId: string;
   model: ModelType;
   conversation: Message[];

@@ -231,15 +231,11 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
     ? 'Compare scenarios'
     : tableWorkspaceViewMode === 'world_model'
     ? 'World model'
-    : showDesign
-    ? 'Your table'
     : workspaceTitle;
   const viewMeta = tableWorkspaceViewMode === 'compare'
     ? `${compared.length} ${compared.length === 1 ? 'scenario' : 'scenarios'}`
     : tableWorkspaceViewMode === 'world_model'
     ? (latestBatchModel ? `S${latestBatchModel.scenario_number} · ${scenarioLabel(latestBatchModel)}` : '')
-    : showDesign && datasetDesign
-    ? `${datasetDesign.granularity === 'yearly' ? 'Yearly' : 'Quarterly'} · built with the advisor`
     : activeTableRows.length > 0 ? visualTable.activeScenarioName || '' : '';
 
   useSwap(contentRef, tableWorkspaceViewMode, TABLE_MODES);
@@ -248,8 +244,8 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
   return (
     <div className="w-full h-full min-h-0 bg-white overflow-hidden flex flex-col animate-fade-in" data-testid="table-view">
 
-      {/* ── Header ── */}
-      <div className="shrink-0 px-5 pt-4 pb-3 border-b border-line2 bg-white flex flex-col gap-3">
+      {/* ── Header (the design table brings its own, so the sheet gets the room) ── */}
+      {!showDesign && <div className="shrink-0 px-5 pt-4 pb-3 border-b border-line2 bg-white flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3 min-w-0 flex-wrap">
           <div className="min-w-0">
             <h2 className="v-h truncate">{viewTitle}</h2>
@@ -267,7 +263,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
           <EstimatesBanner share={estimatedShare} />
         )}
 
-        {!configureStep && !showDesign && batchModels.length > 0 && (
+        {!configureStep && batchModels.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[12px] text-faint mr-1">Try a scenario</span>
             {[
@@ -292,7 +288,7 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* ── Content View ── */}
       <div ref={contentRef} className="flex-1 min-h-0 flex flex-col">
@@ -300,6 +296,8 @@ export default function VisualTableWorkspace({ onWhatIfPrompt, triggerToast }: V
         <>
           <ConfigureBar />
           <DatasetDesignTable
+            key={activeBatchId}
+            onExport={handleExportCSV}
             design={datasetDesign}
             batchId={activeBatchId}
             triggerToast={triggerToast}

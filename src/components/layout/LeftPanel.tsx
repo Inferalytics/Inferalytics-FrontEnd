@@ -1691,15 +1691,16 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
                     </div>
                   );
                 })()}
+                {/* On its own line below the answer, reaching into the gap before the next message */}
+                <button
+                  className="v-ib sm !flex items-center justify-center -ml-1.5 mt-0.5 -mb-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                  title="Copy"
+                  aria-label="Copy message"
+                  onClick={() => copyMessage(idx, msg.content || '')}
+                >
+                  {copied === idx ? <CheckIcon /> : <Copy />}
+                </button>
               </div>
-              <button
-                className="v-ib sm absolute -right-1.5 -top-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
-                title="Copy"
-                aria-label="Copy message"
-                onClick={() => copyMessage(idx, msg.content || '')}
-              >
-                {copied === idx ? <CheckIcon /> : <Copy />}
-              </button>
             </div>
           );
         })}

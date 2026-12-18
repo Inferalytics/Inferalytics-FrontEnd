@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '@clerk/clerk-react';
-import { ArrowRight, ArrowLeft, AlertCircle, Sparkles, TrendingUp, DollarSign, Activity, Paperclip, Upload, FileText, X, Menu as MenuIcon, Clock, Plus, FolderOpen } from 'lucide-react';
+import { ArrowRight, ArrowLeft, AlertCircle, Paperclip, Upload, FileText, X, Menu as MenuIcon, Clock, Plus, FolderOpen } from 'lucide-react';
 import { AccountMenu } from '../components/layout/TopBar';
 import AppSidebar from '../components/layout/AppSidebar';
 import { VIEWS } from '../components/layout/ViewRail';
@@ -12,33 +12,11 @@ import { useWorkspaceMetas, workspaceHref, progressLabel, timeAgo, FOCUS_START_E
 
 const TONE: Record<string, string> = { ok: 'var(--ok)', work: 'var(--blue)', wait: '#E0A23A', idle: '#C3CBDA' };
 
-// Starting points: each one asks the advisor for a table, so it works like any other workspace
-const STARTER_WORKSPACES = [
-  {
-    id: 'starter-healthcare', name: 'Healthcare spending outlook', icon: Activity, badge: 'Healthcare',
-    desc: 'National spending on hospital care, physician services, prescription drugs and other care',
-    question: 'Build a yearly table of US national health spending in $B, 2020 to 2024: hospital care, physician and clinical services, prescription drugs, and other care, with a calculated total. Fill it with your best estimates.',
-  },
-  {
-    id: 'starter-growth', name: 'SaaS revenue growth', icon: TrendingUp, badge: 'Growth',
-    desc: 'Recurring revenue by customer tier, ready for a 12% growth goal',
-    question: 'Build a yearly table of recurring revenue in $M for a SaaS company, 2020 to 2024: enterprise, mid-market and small business tiers, with a calculated total. Fill it with typical estimates. I want to plan 12% growth.',
-  },
-  {
-    id: 'starter-cost', name: 'Operating cost plan', icon: DollarSign, badge: 'Costs',
-    desc: 'R&D, sales and marketing, and general costs, to see where savings would come from',
-    question: 'Build a yearly table of operating costs in $M for a software company, 2020 to 2024: research and development, sales and marketing, and general and administrative, with a calculated total. Fill it with typical estimates. I want to see where savings could come from.',
-  },
-  {
-    id: 'starter-pricing', name: 'Pricing and volume', icon: Sparkles, badge: 'Pricing',
-    desc: 'Revenue by plan, with price and customers as context',
-    question: 'Build a yearly table for pricing decisions, 2020 to 2024: revenue in $M for the basic, standard and premium plans with a calculated total, and average price per month in $ as a context row that is not optimised. Fill it with typical estimates.',
-  },
-];
+/** The server accepts names of 1 to 100 characters. */
+const WORKSPACE_NAME_MAX = 100;
 
 export default function BatchSelectionPage() {
   const navigate = useNavigate();
-  const { hash } = useLocation();
   const { createBatchApi, batches } = useStore();
   const batchesLoaded = useStore(s => s.batchesLoaded);
   const setNavDrawer = useUi(s => s.setNavDrawer);
@@ -54,42 +32,20 @@ export default function BatchSelectionPage() {
     [batches, metas],
   );
 
-  // Create-empty state
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [newBatchName, setNewBatchName] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState('');
-
-  // Template being opened
-  const [selecting, setSelecting] = useState<string | null>(null);
-
-  const handleSelectStarter = async (starter: typeof STARTER_WORKSPACES[0]) => {
-    if (selecting || !createBatchApi) return;
-    setSelecting(starter.id);
-    setStartError('');
-    try {
-      const id = await createBatchApi(starter.name);
-      setPendingStart(id, starter.question);
-      navigate(`/dashboard/table?batch=${id}`);
-    } catch {
-      setStartError('Could not create the workspace. Please try again.');
-      setSelecting(null);
-    }
-  };
-
-  const handleCreateBatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = newBatchName.trim();
-    if (!name) return;
-    setCreating(true);
-    setCreateError('');
-    try {
-      const createdId = await createBatchApi!(name);
-      navigate(`/dashboard/table?batch=${createdId}`);
-    } catch {
-      setCreateError('Could not create the workspace. Please try again.');
-      setCreating(false);
-    }
+  // Required name, shared by every way of starting
+  const [name, setName] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [nameMissing, setNameMissing] = useState(false);
+  // An empty workspace was asked for before there was a name; Enter in the name box then carries on with it
+  const [waiting, setWaiting] = useState(false);
+  /** The name to create with, or null after asking for it. */
+  const requireName = (empty = false): string | null => {
+    const typed = name.trim();
+    if (typed) return typed;
+    setWaiting(empty);
+    setNameMissing(true);
+    nameRef.current?.focus();
+    return null;
   };
 
   // ── Start: a question (and optional file) creates a workspace and hands both to the conversation ──
@@ -113,45 +69,56 @@ export default function BatchSelectionPage() {
   const [carried] = useState(() => !!question);
   const isNew = params.has('new') || carried;
 
-  useEffect(() => { if (isNew) askRef.current?.focus(); }, [isNew]);
+  useEffect(() => { if (isNew) nameRef.current?.focus(); }, [isNew]);
 
   // "New workspace" again while already here: bring the question box into view and focus it
   useEffect(() => {
     const onFocus = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      askRef.current?.focus();
+      nameRef.current?.focus();
       setNudge(n => n + 1);
     };
     window.addEventListener(FOCUS_START_EVENT, onFocus);
     return () => window.removeEventListener(FOCUS_START_EVENT, onFocus);
   }, []);
 
-  // Sidebar "Templates" link
-  useEffect(() => {
-    if (hash === '#templates') document.getElementById('templates')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [hash]);
-
-  const nameFrom = (q: string, f: File | null) => {
-    const base = q.trim().replace(/\s+/g, ' ');
-    if (base) {
-      const short = base.length > 48 ? `${base.slice(0, 46).replace(/\s+\S*$/, '')}…` : base;
-      return short.charAt(0).toUpperCase() + short.slice(1).replace(/[?.!]+$/, '');
-    }
-    return f ? f.name.replace(/\.[^.]+$/, '') : `Workspace ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-  };
-
   const start = async (q = question) => {
     if ((!q.trim() && !startFile) || starting || !createBatchApi) return;
+    const typed = requireName();
+    if (!typed) return;
     setStarting(true);
     setStartError('');
     try {
-      const id = await createBatchApi(nameFrom(q, startFile));
+      const id = await createBatchApi(typed);
       setPendingStart(id, q.trim(), startFile);
       navigate(`/dashboard/table?batch=${id}`);
     } catch {
       setStartError('Could not create the workspace. Please try again.');
       setStarting(false);
     }
+  };
+
+  // No question yet: open an empty workspace and describe it in the conversation
+  const startEmpty = async () => {
+    if (starting || !createBatchApi) return;
+    const typed = requireName(true);
+    if (!typed) return;
+    setStarting(true);
+    setStartError('');
+    try {
+      const id = await createBatchApi(typed);
+      navigate(`/dashboard/table?batch=${id}`);
+    } catch {
+      setStartError('Could not create the workspace. Please try again.');
+      setStarting(false);
+    }
+  };
+
+  const onNameEnter = () => {
+    if (!name.trim()) { setNameMissing(true); return; }
+    if (waiting) void startEmpty();
+    else if (question.trim() || startFile) void start();
+    else askRef.current?.focus();
   };
 
   const PROMPTS = [
@@ -195,6 +162,29 @@ export default function BatchSelectionPage() {
             onDragOver={e => e.preventDefault()}
             onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setStartFile(f); }}
           >
+            <div className={`pb-2.5 mb-3 border-b ${nameMissing ? 'border-err' : 'border-line'}`}>
+              <div className="flex items-center gap-2">
+                <label htmlFor="ws-name" className="text-[14px] font-bold text-ink shrink-0">Workspace name <span className="text-err" aria-hidden="true">*</span></label>
+                <input
+                  ref={nameRef}
+                  id="ws-name"
+                  value={name}
+                  onChange={e => { setName(e.target.value); if (e.target.value.trim()) setNameMissing(false); }}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onNameEnter(); } }}
+                  maxLength={WORKSPACE_NAME_MAX}
+                  disabled={starting}
+                  required
+                  autoFocus
+                  aria-invalid={nameMissing}
+                  aria-describedby={nameMissing ? 'ws-name-error' : undefined}
+                  autoComplete="off"
+                  placeholder="e.g. 2027 pricing plan"
+                  data-testid="start-name"
+                  className="flex-1 min-w-0 border-0 bg-transparent text-[14px] font-bold text-ink placeholder:font-normal placeholder:text-faint outline-none"
+                />
+              </div>
+              {nameMissing && <p id="ws-name-error" role="alert" className="v-fade-in mt-1 text-[12.5px] text-err" data-testid="name-error">Enter a workspace name to continue</p>}
+            </div>
             {startFile && (
               <div className="v-fade-in mb-2 inline-flex items-center gap-2 h-7 pl-2.5 pr-1 rounded-md border border-[#A9DCC3] bg-[#F6FCF9] text-[12.5px] text-[var(--file)]">
                 <FileText className="h-3.5 w-3.5" />
@@ -205,10 +195,9 @@ export default function BatchSelectionPage() {
             <textarea
               ref={askRef}
               value={question}
-              onChange={e => setQuestion(e.target.value)}
+              onChange={e => { setQuestion(e.target.value); setWaiting(false); }}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void start(); } }}
               rows={2}
-              autoFocus
               placeholder="e.g. Plan our operating expenses for the next three years"
               aria-label="Describe what you want to create"
               data-testid="start-input"
@@ -233,41 +222,8 @@ export default function BatchSelectionPage() {
           </div>
 
           <div className="v-stg mt-3 text-[13px] text-ink-muted" style={{ animationDelay: '220ms' }}>
-            {showCreateForm ? (
-              <form onSubmit={handleCreateBatch} className="v-fade-in flex gap-1.5 items-center">
-                <input className="v-input h-8 w-[240px]" autoFocus placeholder="Name the workspace" value={newBatchName} onChange={e => setNewBatchName(e.target.value)} disabled={creating} data-testid="empty-name" />
-                <button className="v-btn primary sm" disabled={creating || !newBatchName.trim()}>{creating ? <><span className="v-spin" />Creating…</> : 'Create'}</button>
-                <button type="button" className="v-btn ghost sm" onClick={() => setShowCreateForm(false)}>Cancel</button>
-              </form>
-            ) : (
-              <>or <button className="font-semibold text-btn hover:underline" onClick={() => setShowCreateForm(true)} data-testid="new-empty">start an empty workspace</button> and describe it in the conversation</>
-            )}
+            or <button className="font-semibold text-btn hover:underline disabled:opacity-60" onClick={() => void startEmpty()} disabled={starting} data-testid="new-empty">start an empty workspace</button> and describe it in the conversation
           </div>
-          {createError && <div role="alert" className="v-shake mt-2 text-[12.5px] text-err">{createError}</div>}
-
-          <section id="templates" className="v-stg w-full max-w-[880px] mt-10 scroll-mt-6" style={{ animationDelay: '300ms' }} aria-labelledby="tpl-h">
-            <div className="flex items-baseline justify-between mb-2.5">
-              <h2 id="tpl-h" className="v-label">Start from a template</h2>
-              <span className="text-[12px] text-faint">Starts with estimates you can replace</span>
-            </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {STARTER_WORKSPACES.map(st => {
-                const Icon = st.icon;
-                const isSel = selecting === st.id;
-                return (
-                  <button key={st.id} className="v-tile" onClick={() => void handleSelectStarter(st)} disabled={!!selecting} data-testid={`tpl-${st.id}`}>
-                    <span className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-md bg-tint text-btn grid place-items-center shrink-0"><Icon className="h-4 w-4" /></span>
-                      <span className="v-tag blue">{st.badge}</span>
-                      {isSel && <span className="v-spin ml-auto" />}
-                    </span>
-                    <b className="text-[14px] text-ink mt-1.5 leading-snug">{st.name}</b>
-                    <span className="text-[12.5px] text-ink-muted leading-snug">{st.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
         </main>
         ) : (
         <main key="home" className="v-fade-in flex-1 w-full flex flex-col items-center px-4 pt-[9vh] pb-16" data-testid="home-screen">
@@ -324,7 +280,7 @@ export default function BatchSelectionPage() {
                     <span className="w-8 h-8 rounded-md bg-tint text-btn grid place-items-center shrink-0"><Plus className="h-4 w-4" /></span>
                     <span className="flex flex-col">
                       <b className="text-[14px] text-ink">New workspace</b>
-                      <span className="text-[12.5px] text-ink-muted">Ask a question, start from a file or pick a template</span>
+                      <span className="text-[12.5px] text-ink-muted">Ask a question or start from a file</span>
                     </span>
                     <ArrowRight className="h-4 w-4 ml-auto text-faint" />
                   </button>

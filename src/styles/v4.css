@@ -411,3 +411,116 @@
   @media (min-width: 1280px) { .v-toasts.beside { left: calc(var(--nav-w, 0px) + 432px) !important; } }
 
 }
+
+/* ── Design table as a spreadsheet ──
+   Neutral greys for the sheet itself, so colour is left to carry meaning:
+   blue = entered figure, black = calculated, grey = estimate, vermilion = worth checking.
+   Hues are from the Okabe-Ito set, which stays readable with colour blindness. */
+.v-ds, .v-sheetpop, .v-cellnote {
+  --ink: #1B1B1B; --muted-ink: #525252; --faint: #6E6E6E; --line: #D9D9D9; --line2: #EBEBEB; --page: #F5F5F5;
+  --color-ink: #1B1B1B; --color-ink-muted: #525252; --color-faint: #6E6E6E; --color-line: #D9D9D9; --color-line2: #EBEBEB; --color-page: #F5F5F5;
+  --head: #F7F7F7; --hover: #F5F5F5; --given: #0065A0; --guess: #666666; --check: #B34700; --check-bg: #FFF0E6;
+}
+.v-ds .given { color: var(--given); }
+.v-ds .guess { color: var(--guess); }
+.v-xl { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.v-xl th, .v-xl td { height: 29px; padding: 0 10px; border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2); text-align: right; white-space: nowrap; background-clip: padding-box; }
+.v-xl th:last-child, .v-xl td:last-child { border-right: 0; padding: 0; }
+.v-xl th { position: sticky; top: 0; z-index: 3; background: var(--head); border-bottom-color: var(--line); color: var(--muted-ink); font-weight: 600; cursor: default; }
+.v-xl .n { position: sticky; left: 0; z-index: 2; width: 36px; padding: 0; text-align: center; background: var(--head); color: #8A8A8A; font-size: 11px; font-weight: 400; cursor: default; }
+.v-xl .name { position: sticky; left: 36px; z-index: 2; text-align: left; background: #fff; border-right-color: var(--line); overflow: hidden; }
+.v-xl th.n, .v-xl th.name { z-index: 4; background: var(--head); }
+.v-xl .on { background: var(--tint); color: var(--btn); }
+.v-xl .n.new { box-shadow: inset 2px 0 0 var(--blue); }
+.v-xl .g td { border-right-color: transparent; }
+.v-xl .g .n { border-right-color: var(--line2); }
+.v-xl .g .name { font-weight: 700; }
+.v-xl [role=gridcell] { position: relative; cursor: cell; overflow: hidden; text-overflow: ellipsis; scroll-margin: 32px 12px 12px calc(var(--kept, 252px) + 8px); }
+.v-xl .given { color: var(--given); }
+.v-xl .est { color: var(--guess); }
+.v-xl .sel { background-color: #D3E4FC; }
+.v-xl .act { outline: 2px solid #A3A3A3; outline-offset: -2px; }
+[role=grid]:focus-within .v-xl .act { outline-color: var(--btn); }
+.v-xl input { position: absolute; inset: 2px; width: calc(100% - 4px); padding: 0 8px; text-align: right; font: inherit; color: var(--ink); background: #fff; border: 0; outline: 0; user-select: text; }
+
+/* A message attached to a cell of the sheet */
+.v-cellnote { position: fixed; z-index: 75; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 12.5px; line-height: 1.4; box-shadow: var(--sh2); pointer-events: none; animation: v-pop .14s var(--e-out); }
+@media (prefers-reduced-motion: reduce) { .v-cellnote { animation: none; } }
+
+/* Row and column under the pointer, painted behind the cells so selections and tints stay on top.
+   A table is read across, so the row is stronger than the column and the cell where they meet is strongest */
+@media (hover: hover) {
+  .v-xl col[data-hc] { background: #FBFBFB; }
+  .v-xl tr[data-row]:hover, .v-xl tr[data-row]:hover .name, .v-xl tr[data-row]:hover .n:not(.on) { background: var(--hover); }
+  .v-xl [role=gridcell]:hover { box-shadow: inset 0 0 0 50px rgb(0 0 0 / .035); }
+  .v-xl tr[data-row]:hover .nm { font-weight: 700; }
+  .v-xl tr[data-row]:hover .n:not(.on) { color: var(--ink); font-weight: 700; }
+  .v-xl th[data-hc]:not(.on) { background: var(--hover); color: var(--ink); font-weight: 800; }
+}
+/* The closing parenthesis hangs, so the digits of negative figures line up with the rest */
+.v-xl .neg { margin-right: -.31em; }
+.v-xl .src { outline: 1.5px dashed var(--blue); outline-offset: -2px; }
+.v-xl .fill { background-color: #EDF4FE; }
+.v-xl .grip { position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; background: var(--btn); border: 1px solid #fff; border-right: 0; border-bottom: 0; cursor: crosshair; }
+/* sits across the cell's top line, in the empty space between two rows of figures */
+.v-xl [role=gridcell].moved { overflow: visible; z-index: 1; }
+.v-xl .delta { position: absolute; top: -7px; right: 6px; padding: 0 4px; border-radius: 4px; background: var(--tint); color: var(--btn); font-size: 10px; font-weight: 600; line-height: 13px; pointer-events: none; animation: v-delta 2.6s var(--e-out) both; }
+@keyframes v-delta { 0% { opacity: 0; transform: translateY(4px); } 8%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v-xl .delta { animation: none; } }
+
+/* CAGR and trend, outside the table to the right of the periods */
+.v-xl .out { border-right-color: transparent; color: var(--muted-ink); }
+.v-xl td.out.est { color: var(--guess); }
+.v-xl .first { border-left: 1px solid var(--line); }
+.v-xl .trend { display: inline-block; vertical-align: middle; overflow: visible; }
+.v-xl .trend polyline { fill: none; stroke: #A8A8A8; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.v-xl .trend circle { fill: #7A7A7A; }
+.v-xl tr:hover .trend polyline { stroke: var(--btn); }
+.v-xl tr:hover .trend circle { fill: var(--btn); }
+.v-xl .from { text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--muted-ink); border-right-color: var(--line); }
+.v-xl .kept { position: sticky; left: var(--name); z-index: 2; background: #fff; }
+.v-xl th.kept { z-index: 4; background: var(--head); }
+.v-switch { position: relative; display: inline-block; vertical-align: middle; width: 32px; height: 18px; border-radius: 9px; border: 1.5px solid var(--btn); background: #fff; transition: background .15s; }
+.v-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--btn); transition: transform .15s, background .15s; }
+.v-switch[aria-checked=true] { background: var(--btn); }
+.v-switch[aria-checked=true]::after { transform: translateX(14px); background: #fff; }
+.v-switch:disabled { opacity: .6; }
+/* Rows the optimiser may change, marked in the approval step */
+.v-xl th.opth { color: var(--btn); background: var(--tint); }
+.v-xl .flips td { cursor: pointer; }
+.v-xl .flips [role=gridcell]:hover { box-shadow: none; }
+.v-xl .opt.flips [role=gridcell]:hover { box-shadow: 0 -1px 0 #9CC3F5; }
+/* stays in view when many periods make the sheet scroll */
+.v-xl .pin { position: sticky; right: 0; z-index: 2; background: #fff; border-left: 1px solid var(--line2); }
+.v-xl th.pin { z-index: 4; }
+.v-xl tr[data-row]:not(.opt):hover .pin, .v-xl tr[data-row]:not(.opt):hover .kept { background: var(--hover); }
+.v-xl .opt td, .v-xl .opt .name, .v-xl .opt .n { background-color: #E3EFFE; border-bottom-color: #9CC3F5; box-shadow: 0 -1px 0 #9CC3F5; }
+.v-xl .opt .n { box-shadow: inset 3px 0 0 var(--btn), 0 -1px 0 #9CC3F5; color: var(--btn); font-weight: 700; }
+.v-xl .opt .out { border-right-color: #E3EFFE; }
+.v-xl .opt .nm { font-weight: 700; }
+.v-xl .opt .sel { background-color: #C4DBFB; }
+/* The two steps of a draft */
+.v-steps { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); white-space: nowrap; }
+.v-steps > svg { width: 13px; height: 13px; }
+.v-steps button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 5px; color: var(--muted-ink); }
+.v-steps button:not(:disabled):hover { background: var(--page); }
+.v-steps i { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--line2); font-size: 10.5px; font-style: normal; font-weight: 700; }
+.v-steps [aria-current] { color: var(--ink); font-weight: 600; }
+.v-steps [aria-current] i { background: var(--btn); color: #fff; }
+/* Worth checking */
+.v-checks { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--check-bg); color: var(--check); font-size: 12.5px; font-weight: 600; }
+.v-checks:hover { background: #FFE0CC; }
+.v-checks svg, .v-xl .warn svg { width: 13px; height: 13px; }
+.v-xl .warn { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--check); }
+.v-xl .warn:hover { background: #FFE0CC; }
+.v-xl .odd::after { content: ''; position: absolute; top: 0; right: 0; border: 4px solid transparent; border-top-color: #D55E00; border-right-color: #D55E00; }
+/* Small panels attached to a cell */
+.v-sheetpop { position: fixed; z-index: 76; max-width: calc(100vw - 16px); padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; box-shadow: var(--sh2); font-size: 13px; color: var(--ink); animation: v-pop .14s var(--e-out); }
+.v-sheetpop .say { margin: 2px 4px 8px; line-height: 1.45; }
+.v-sheetpop .acts { display: flex; justify-content: flex-end; gap: 6px; }
+.v-scale { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.v-scale button { height: 28px; border-radius: 6px; border: 1px solid var(--line); font-size: 12.5px; }
+.v-scale button:hover { background: var(--page); }
+.v-scale { padding: 4px; }
+.v-scale button[aria-pressed=true] { background: var(--tint); border-color: transparent; color: var(--btn); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .v-sheetpop { animation: none; } }

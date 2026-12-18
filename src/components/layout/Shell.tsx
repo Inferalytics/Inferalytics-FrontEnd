@@ -202,7 +202,7 @@ export default function Shell() {
             {!focus && (
               <div className="h-11 shrink-0 flex items-center gap-2 pb-2">
                 <StatusPill busy={busy} />
-                {view && <span className="hidden md:inline text-[13px] text-faint truncate">{view.label} · {view.hint}</span>}
+                {view && tab !== 'table' && <span className="hidden md:inline text-[13px] text-faint truncate">{view.label} · {view.hint}</span>}
               </div>
             )}
             <div className="flex-1 min-h-0 v-sheet overflow-hidden flex flex-col" style={{ containerType: 'inline-size' }}>

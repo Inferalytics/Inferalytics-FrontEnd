@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
-import { CheckCircle2, Loader2, Lock, LockOpen, PencilLine, Table2, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Download, Loader2, Lock, LockOpen, PencilLine, Tags, TriangleAlert, Upload } from 'lucide-react';
 import api from '../../../api';
 import { useStore } from '../../../store/useStore';
 import WebValues from './WebValues';
@@ -10,27 +10,31 @@ import { useUi } from '../../../store/useUi';
 import { chooseData } from '../../../lib/links';
 import { useWorkspaceProgress } from '../useWorkspaceProgress';
 import { useCellFlash } from '../../../lib/motion';
-import type { DatasetAction, DatasetDesign, DesignCellStatus } from '../../../types/api';
+import type { DatasetAction, DatasetDesign, DesignCellEdit, DesignCellStatus, DesignDimension } from '../../../types/api';
 import { confidenceLevel } from '../../../lib/runInfo';
+import { STATUS_CELL_CLASS, STATUS_LABEL, STATUS_SWATCH_BORDER, approvalProblem, formulaLabel, groupDimensions, parseCellInput, rowSource } from '../../../lib/datasetDesign';
 import {
-  STATUS_CELL_CLASS, STATUS_SWATCH_BORDER,
-  STATUS_LABEL,
-  countByStatus,
-  formatDesignValue,
-  formulaLabel,
-  groupDimensions,
-  parseCellInput,
-} from '../../../lib/datasetDesign';
+  MAX_EDITS_PER_SAVE, applyEdits, changedOnly, clearEdits, estimatedCells, inRange, inverseEdits, pasteEdits,
+  rangeOf, rangeSize, rangeToTsv, rowFormatter, selectionStats, type CellPos,
+  columnWidth, figureWidth, fitColumns, effects, fillEdits, inputSources, sourcesOf, stretch, type CellRange,
+} from '../../../lib/sheet';
+import { checkTable } from '../../../lib/sheetChecks';
+import { cagr, loadView, saveView, type SheetView } from '../../../lib/sheetView';
+import { CheckCard, Trend, ViewMenu } from './SheetExtras';
+import { CellNote, type Note } from './SheetParts';
 
 /** Event LeftPanel listens for to send "Approve structure" / "Reopen" through the agent. */
 export const DATASET_ACTION_EVENT = 'advisor-dataset-action';
 
-const LEGEND: DesignCellStatus[] = ['estimated', 'interpolated', 'user', 'web', 'file', 'derived'];
+/** Figures that replaced an estimate, tinted with Details on. Estimates stay plain so these stand out. */
+const REAL: ('user' | 'file' | 'web')[] = ['user', 'file', 'web'];
+const isReal = (s: DesignCellStatus) => s === 'user' || s === 'file' || s === 'web';
 
 interface DatasetDesignTableProps {
   design: DatasetDesign;
   batchId: string;
   triggerToast?: (msg: string) => void;
+  onExport?: () => void;
   /** Configure step: row names that can be locked. When set, the table is read-only apart from locks. */
   lockableLabels?: Set<string>;
   lockedLabels?: Set<string>;
@@ -38,10 +42,21 @@ interface DatasetDesignTableProps {
   lockDisabled?: boolean;
 }
 
+const percent = rowFormatter([], '%');
+const cellId = (dimension: string, period: string) => `cell-${dimension}-${period}`;
+const num = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/**
+ * The table being designed, as a spreadsheet: click or use the arrow keys to move, type to replace,
+ * copy and paste blocks to and from Excel. Only names, periods and figures show; the rest of what is
+ * known about a cell is in the bar above the grid, or on every row with Details on.
+ * A draft has two steps: the plain table, then the details, where its structure is approved.
+ */
 export default function DatasetDesignTable({
-  design,
+  design: saved,
   batchId,
   triggerToast,
+  onExport,
   lockableLabels,
   lockedLabels,
   onToggleLock,
@@ -49,20 +64,51 @@ export default function DatasetDesignTable({
 }: DatasetDesignTableProps) {
   const { setDatasetDesign, loadDatasetDesign } = useStore();
   const configuring = lockableLabels !== undefined;
-  const [editing, setEditing] = useState<{ dimension: string; period: string } | null>(null);
+
+  // Edits show (and recalculate) at once; they leave this list when the server has saved them
+  const [pending, setPending] = useState<DesignCellEdit[]>([]);
+  const design = useMemo(() => applyEdits(saved, pending), [saved, pending]);
+  const [working, setWorking] = useState(false);
+  const saving = working || pending.length > 0;
+
+  // While the table is a draft this is its second step
+  const [details, setDetails] = useState(false);
+  const [lastStatus, setLastStatus] = useState(saved.status);
+  if (saved.status !== lastStatus) { setLastStatus(saved.status); setDetails(false); }
+  const [view, setView] = useState<SheetView>(loadView);
+  const changeView = (v: SheetView) => { setView(v); saveView(v); };
+  // Columns around the periods. Building the table: growth on the right. With Details on: where each row comes
+  // from beside its name, and optimising on the right
+  const showCagr = view.cagr && !details;
+  const showTrend = view.trend && !details;
+  const showOptimise = details && !configuring;
+  // The approval step is for checking: figures are changed in the first step
+  const reviewing = showOptimise && saved.status === 'draft';
+  const outer = 1 + Number(showCagr) + Number(showTrend) + Number(details) + Number(showOptimise);
+  const [active, setActive] = useState<CellPos | null>(null);
+  const [head, setHead] = useState<CellPos | null>(null);
+  const [editing, setEditing] = useState<{ pos: CellPos; value: string } | null>(null);
   // Mirrors `editing` so Enter followed by the input's blur saves only once
-  const editingRef = useRef<{ dimension: string; period: string } | null>(null);
-  const [editValue, setEditValue] = useState('');
-  const [saving, setSaving] = useState(false);
+  const editingRef = useRef<typeof editing>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const groups = useMemo(() => groupDimensions(design), [design]);
-  const counts = useMemo(() => countByStatus(design), [design]);
+  // The rows in the order they are shown; selections count in these
+  const rows = useMemo(() => groups.flatMap(g => g.dimensions), [groups]);
+  const rowIndex = useMemo(() => new Map(rows.map((d, i) => [d.id, i])), [rows]);
+  const estimates = useMemo(() => estimatedCells(design), [design]);
+  const inputs = useMemo(() => inputSources(design), [design]);
+  const calculated = useMemo(() => design.dimensions.some(d => d.kind === 'derived' && design.periods.some(p => design.cells[d.id]?.[p.key] && !estimates.has(`${d.id}|${p.key}`))), [design, estimates]);
+  const formats = useMemo(
+    () => new Map(rows.map(d => [d.id, rowFormatter(Object.values(design.cells[d.id] ?? {}).map(c => c.value), d.unit, view.scale)])),
+    [rows, design.cells, view.scale],
+  );
   const { scenarioCount } = useWorkspaceProgress();
   const changed = useMemo(() => new Set(design.last_changed), [design.last_changed]);
   const isDraft = design.status === 'draft';
   const isEmpty = design.periods.length === 0 || design.dimensions.length === 0;
-  const periodWord = design.granularity === 'yearly' ? 'year' : 'quarter';
-
+  const lastRow = rows.length - 1;
+  const lastCol = design.periods.length - 1;
   // Cells whose value just changed flash once
   const flatCells = useMemo(() => {
     const out: Record<string, number> = {};
@@ -106,80 +152,278 @@ export default function DatasetDesignTable({
     window.dispatchEvent(new CustomEvent<DatasetAction>(DATASET_ACTION_EVENT, { detail: { type } }));
   };
 
-  const handleSaveError = async (err: unknown) => {
+  // Messages appear at the cell or row they are about, never in a corner of the screen
+  const [note, setNote] = useState<Note | null>(null);
+  const say = (text: string, at?: string) => setNote({ text, at: at ?? '[role=gridcell][data-active]' });
+  const cellAt = (dimension: string, period: string) => `[id="${CSS.escape(cellId(dimension, period))}"]`;
+  const rowAt = (dimension: string) => `tr[data-row="${CSS.escape(dimension)}"] .name`;
+  const reopened = (at?: string) => { if (!isDraft) say('Back to draft. Approve it again when you are done.', at); };
+
+  const handleSaveError = async (err: unknown, at?: string) => {
     const response = isAxiosError(err) ? err.response : undefined;
     const detail = (response?.data as { detail?: unknown } | undefined)?.detail;
     if (response?.status === 409) {
       await loadDatasetDesign();
-      triggerToast?.('The table changed while you were editing. It has been reloaded; please try again.');
+      say('The table changed meanwhile, so this was not saved. Please try again.', at);
     } else {
-      triggerToast?.(typeof detail === 'string' ? detail : 'Could not save the change. Please try again.');
+      say(typeof detail === 'string' ? detail.replace(/^Operation \d+ \(\w+\): /, '') : 'Not saved. Please try again.', at);
     }
   };
 
-  const toggleOptimise = async (dimensionId: string, optimise: boolean) => {
-    if (saving || configuring) return;
-    setSaving(true);
-    try {
-      const saved = await api.patchDatasetDesignDimension(batchId, design.version, dimensionId, optimise);
-      setDatasetDesign(saved);
-      if (!isDraft) triggerToast?.('Table reopened for changes');
-    } catch (err) {
-      await handleSaveError(err);
-    } finally {
-      setSaving(false);
+  const savedDesign = () => useStore.getState().perBatchDatasetDesigns[batchId] ?? saved;
+
+  // Optimise switches flip at once and are saved one after the other, so several can be clicked quickly
+  const [flips, setFlips] = useState<string[]>([]);
+  const flipQueue = useRef<{ id: string; optimise: boolean }[]>([]);
+  const toggleOptimise = async (dim: DesignDimension) => {
+    if (configuring || busy || pending.length > 0 || flips.includes(dim.id)) return;
+    setFlips(f => [...f, dim.id]);
+    flipQueue.current.push({ id: dim.id, optimise: !dim.optimise });
+    if (flipQueue.current.length > 1) return;
+    setWorking(true);
+    while (flipQueue.current.length > 0) {
+      const { id, optimise } = flipQueue.current[0];
+      try {
+        setDatasetDesign(await api.patchDatasetDesignDimension(batchId, savedDesign().version, id, optimise));
+        reopened(rowAt(id));
+        flipQueue.current.shift();
+        setFlips(f => f.filter(x => x !== id));
+      } catch (err) {
+        flipQueue.current = [];
+        setFlips([]);
+        await handleSaveError(err, rowAt(id));
+      }
     }
+    setWorking(false);
   };
 
-  const startEdit = (dimension: string, period: string, current: number | undefined) => {
-    if (saving || configuring) return;
-    editingRef.current = { dimension, period };
-    setEditing({ dimension, period });
-    setEditValue(current === undefined ? '' : String(current));
+  // In the approval step a click anywhere on a row flips its switch
+  const clickRow = (e: React.MouseEvent, dim: DesignDimension) => {
+    if (reviewing && !(e.target as HTMLElement).closest('button')) void toggleOptimise(dim);
   };
 
-  const cancelEdit = () => {
-    editingRef.current = null;
-    setEditing(null);
+  // ── Saving: one request at a time, in the order the edits were made, while the user keeps typing ──
+  const queue = useRef<DesignCellEdit[][]>([]);
+  const draining = useRef(false);
+  // Undo works on this user's own edits, so it is forgotten once something else changes the table
+  const history = useRef<{ undo: DesignCellEdit[][]; redo: DesignCellEdit[][]; version: number }>({ undo: [], redo: [], version: -1 });
+
+  const drain = async () => {
+    if (draining.current) return;
+    draining.current = true;
+    while (queue.current.length > 0) {
+      const edits = queue.current.shift()!;
+      try {
+        const next = await api.patchDatasetDesignCells(batchId, savedDesign().version, edits);
+        history.current.version = next.version;
+        if (useStore.getState().activeBatchId === batchId) setDatasetDesign(next);
+        else useStore.setState(s => ({ perBatchDatasetDesigns: { ...s.perBatchDatasetDesigns, [batchId]: next } }));
+        setPending(p => p.slice(edits.length));
+      } catch (err) {
+        queue.current = [];
+        history.current = { undo: [], redo: [], version: -1 };
+        await handleSaveError(err, cellAt(edits[0].dimension, edits[0].period));
+        setPending([]);
+      }
+    }
+    draining.current = false;
   };
 
-  const commitEdit = async () => {
-    const target = editingRef.current;
-    if (!target) return;
-    cancelEdit();
-    const current = design.cells[target.dimension]?.[target.period];
-    const value = parseCellInput(editValue);
-    if (value === undefined) {
-      triggerToast?.('Enter a number, or leave the cell empty to clear it');
+  const save = (edits: DesignCellEdit[], from: 'user' | 'undo' | 'redo' = 'user') => {
+    if (edits.length === 0 || configuring || reviewing || working) return;
+    const h = history.current;
+    if (!draining.current && h.version !== savedDesign().version) { h.undo = []; h.redo = []; h.version = savedDesign().version; }
+    (from === 'undo' ? h.redo : h.undo).push(inverseEdits(design, edits));
+    if (from === 'user') h.redo = [];
+    if (pending.length === 0) reopened(cellAt(edits[0].dimension, edits[0].period));
+    for (let i = 0; i < edits.length; i += MAX_EDITS_PER_SAVE) queue.current.push(edits.slice(i, i + MAX_EDITS_PER_SAVE));
+    setPending(p => [...p, ...edits]);
+    showEffects(effects(design, applyEdits(design, edits)));
+    if (!draining.current) void drain();
+  };
+
+  // What an edit did to the calculated figures, shown on them for a moment
+  const [moved, setMoved] = useState<Map<string, string>>(new Map());
+  const movedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(movedTimer.current), []);
+  const showEffects = (m: Map<string, string>) => {
+    clearTimeout(movedTimer.current);
+    setMoved(m);
+    movedTimer.current = setTimeout(() => setMoved(new Map()), 2600);
+  };
+
+  const undo = (which: 'undo' | 'redo') => {
+    const h = history.current;
+    if (!draining.current && h.version !== savedDesign().version) return;
+    const edits = h[which].pop();
+    if (edits) save(changedOnly(design, edits), which);
+  };
+
+  const focusGrid = () => requestAnimationFrame(() => gridRef.current?.focus({ preventScroll: true }));
+
+  // ── Things worth checking ──
+  const ignoredKey = `sheet-ignored:${batchId}`;
+  const [ignored, setIgnored] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(ignoredKey) ?? '[]') as string[]; } catch { return []; } });
+  const checks = useMemo(() => checkTable(design).filter(c => !ignored.includes(c.id)), [design, ignored]);
+  const [openCheck, setOpenCheck] = useState<string | null>(null);
+  const shownCheck = checks.find(c => c.id === openCheck);
+  const ignoreCheck = (id: string) => {
+    const next = [...ignored, id];
+    setIgnored(next);
+    try { localStorage.setItem(ignoredKey, JSON.stringify(next)); } catch { /* private window */ }
+  };
+  const goToCheck = () => {
+    const c = checks[(checks.findIndex(x => x.id === openCheck) + 1) % checks.length];
+    if (!c) return;
+    const to = { r: rowIndex.get(c.dim) ?? 0, c: Math.max(0, design.periods.findIndex(p => p.key === c.period)) };
+    setActive(to);
+    setHead(null);
+    document.getElementById(cellId(c.dim, design.periods[to.c].key))?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    setOpenCheck(c.id);
+  };
+
+  // ── Selection ──
+  const clamp = (p: CellPos): CellPos => ({ r: Math.min(Math.max(p.r, 0), lastRow), c: Math.min(Math.max(p.c, 0), lastCol) });
+  // rows and periods can go away while selected (the advisor edits the same table)
+  const at = active && !isEmpty && !reviewing ? clamp(active) : null;
+  const range = at ? rangeOf(at, head ? clamp(head) : at) : null;
+  const atDim = at ? rows[at.r] : undefined;
+  const atPeriod = at ? design.periods[at.c] : undefined;
+  const atCell = atDim && atPeriod ? design.cells[atDim.id]?.[atPeriod.key] : undefined;
+
+  const reveal = (p: CellPos) => requestAnimationFrame(() =>
+    document.getElementById(cellId(rows[p.r].id, design.periods[p.c].key))?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  const select = (to: CellPos, extend = false) => {
+    const p = clamp(to);
+    if (!extend || !at) setActive(p);
+    setHead(extend ? p : null);
+    reveal(p);
+  };
+  const selectBlock = (a: CellPos, b: CellPos) => { finishEdit(); gridRef.current?.focus({ preventScroll: true }); setActive(a); setHead(b); };
+
+  // ── Dragging the corner of the selection to fill ──
+  const [filling, setFilling] = useState<CellRange | null>(null);
+  const fillRef = useRef<{ from: CellRange; to: CellRange | null } | null>(null);
+  const startFill = (from: CellRange) => {
+    fillRef.current = { from, to: null };
+    window.addEventListener('mouseup', () => {
+      const f = fillRef.current;
+      fillRef.current = null;
+      setFilling(null);
+      if (!f?.to) return;
+      save(fillEdits(design, rows, f.from, f.to));
+      setActive({ r: f.to.r0, c: f.to.c0 });
+      setHead({ r: f.to.r1, c: f.to.c1 });
+    }, { once: true });
+  };
+  const pullFill = (to: CellPos) => {
+    if (!fillRef.current) return;
+    fillRef.current.to = stretch(fillRef.current.from, to);
+    setFilling(fillRef.current.to);
+  };
+
+  // Marks the column under the pointer. Set on the page directly: redrawing every cell on each move would lag
+  const hoverColumn = (c: string | null) => {
+    const grid = gridRef.current;
+    if (!grid || grid.dataset.hover === (c ?? '')) return;
+    grid.dataset.hover = c ?? '';
+    grid.querySelectorAll('[data-hc]').forEach(el => el.removeAttribute('data-hc'));
+    if (c !== null) grid.querySelectorAll(`col[data-c="${c}"], th[data-c="${c}"]`).forEach(el => el.setAttribute('data-hc', ''));
+  };
+
+  // ── Editing a cell ──
+  const setEdit = (e: typeof editing) => { editingRef.current = e; setEditing(e); };
+  const startEdit = (pos: CellPos, typed?: string) => {
+    if (configuring || reviewing || working) return;
+    const dim = rows[pos.r];
+    if (dim.kind === 'derived') {
+      setActive(pos);
+      setHead(null);
+      say(`Calculated: ${formulaLabel(design, dim)}`, cellAt(dim.id, design.periods[pos.c].key));
       return;
     }
-    if ((value === null && !current) || (current && value === current.value)) return;
-
-    setSaving(true);
-    try {
-      const saved = await api.patchDatasetDesignCells(batchId, design.version, [
-        { dimension: target.dimension, period: target.period, value },
-      ]);
-      setDatasetDesign(saved);
-      if (!isDraft) triggerToast?.('Table reopened for changes');
-    } catch (err) {
-      await handleSaveError(err);
-    } finally {
-      setSaving(false);
-    }
+    setActive(pos);
+    setHead(null);
+    setEdit({ pos, value: typed ?? String(design.cells[dim.id]?.[design.periods[pos.c].key]?.value ?? '') });
+  };
+  /** Saves what was typed. With `stay`, text that is not a number stays open to be corrected (returns false). */
+  const finishEdit = (stay = false): boolean => {
+    const e = editingRef.current;
+    if (!e) return true;
+    const value = parseCellInput(e.value);
+    const dim = rows[e.pos.r], period = design.periods[e.pos.c];
+    const invalid = value === undefined && !!dim && !!period;
+    if (invalid) say('Numbers only', cellAt(dim.id, period.key));
+    if (invalid && stay) return false;
+    setEdit(null);
+    if (value !== undefined && dim && period) save(changedOnly(design, [{ dimension: dim.id, period: period.key, value }]));
+    return true;
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') void commitEdit();
-    if (e.key === 'Escape') cancelEdit();
+  const onEditKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing || !editing) return;
+    const { r, c } = editing.pos;
+    const move = e.key === 'Enter' ? { r: r + (e.shiftKey ? -1 : 1), c } : e.key === 'Tab' ? { r, c: c + (e.shiftKey ? -1 : 1) } : null;
+    if (!move && e.key !== 'Escape') return;
+    e.preventDefault();
+    if (move) { if (!finishEdit(true)) return; select(move); } else setEdit(null);
+    gridRef.current?.focus({ preventScroll: true });
+  };
+
+  const onGridKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget || !at || !range) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const from = e.shiftKey && head ? clamp(head) : at;
+    const go = (r: number, c: number, extend = e.shiftKey) => { e.preventDefault(); select({ r, c }, extend); };
+    switch (e.key) {
+      case 'ArrowUp': return go(mod ? 0 : from.r - 1, from.c);
+      case 'ArrowDown': return go(mod ? lastRow : from.r + 1, from.c);
+      case 'ArrowLeft': return go(from.r, mod ? 0 : from.c - 1);
+      case 'ArrowRight': return go(from.r, mod ? lastCol : from.c + 1);
+      case 'Home': return go(mod ? 0 : from.r, 0);
+      case 'End': return go(mod ? lastRow : from.r, lastCol);
+      case 'Tab': {
+        // leaves the grid at either end, so the keyboard is never trapped
+        const next = at.c + (e.shiftKey ? -1 : 1);
+        if (next >= 0 && next <= lastCol) go(at.r, next, false);
+        return;
+      }
+      case 'Enter':
+        e.preventDefault();
+        if (configuring || atDim?.kind === 'derived') select({ r: at.r + 1, c: at.c }); else startEdit(at);
+        return;
+      case 'F2': e.preventDefault(); startEdit(at); return;
+      case 'Delete':
+      case 'Backspace': e.preventDefault(); save(clearEdits(design, rows, range)); return;
+      case 'Escape': if (head) { e.stopPropagation(); setHead(null); } return;
+    }
+    const key = e.key.toLowerCase();
+    if (mod && key === 'a') { e.preventDefault(); setActive({ r: 0, c: 0 }); setHead({ r: lastRow, c: lastCol }); }
+    else if (mod && key === 'z') { e.preventDefault(); undo(e.shiftKey ? 'redo' : 'undo'); }
+    else if (mod && key === 'y') { e.preventDefault(); undo('redo'); }
+    else if (!mod && !e.altKey && /^[-=0-9.($\u20ac\u00a3]$/.test(e.key)) { e.preventDefault(); startEdit(at, e.key); }
+  };
+
+  const onCopy = (e: React.ClipboardEvent) => {
+    if (e.target !== gridRef.current || !range) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', rangeToTsv(design, rows, range));
+  };
+  const onPaste = (e: React.ClipboardEvent) => {
+    if (e.target !== gridRef.current || !range || configuring) return;
+    e.preventDefault();
+    const { edits, skipped } = pasteEdits(e.clipboardData.getData('text/plain'), design, rows, range);
+    save(edits);
+    if (skipped > 0) say(`${skipped} ${skipped === 1 ? 'cell' : 'cells'} skipped: text, calculated, or outside the table`);
   };
 
   const webOpen = useWebLookup(s => s.lookup?.batchId === batchId);
   const conflictHere = useUi(s => (s.fileConflict?.batchId === batchId ? s.fileConflict : null));
   const setFileConflict = useUi(s => s.setFileConflict);
   const takeFileValues = async () => {
-    if (!conflictHere) return;
-    setSaving(true);
+    if (!conflictHere || saving) return;
+    setWorking(true);
     try {
       setDatasetDesign(await api.patchDatasetDesignCells(batchId, design.version, conflictHere.edits));
       setFileConflict(null);
@@ -189,12 +433,52 @@ export default function DatasetDesignTable({
     } catch (err) {
       await handleSaveError(err);
     } finally {
-      setSaving(false);
+      setWorking(false);
     }
   };
 
+  const widest = useMemo(
+    () => Math.max(0, ...rows.flatMap(d => Object.values(design.cells[d.id] ?? {}).map(c => figureWidth(formats.get(d.id)!(c.value))))),
+    [rows, design.cells, formats],
+  );
+
+  // The columns share the width of the sheet, so a table with few periods does not leave half of it empty
+  const [room, setRoom] = useState(0);
+  const hasPeriods = design.periods.length > 0;
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const size = new ResizeObserver(() => setRoom(grid.clientWidth));
+    size.observe(grid);
+    return () => size.disconnect();
+  }, [hasPeriods]);
+  const widths = useMemo(() => {
+    const figure = columnWidth(widest);
+    const fit = fitColumns(room - 36, [
+      room > 0 && room < 640 ? { min: 150, max: 150 } : { min: 216, max: 300 },
+      ...(details ? [{ min: 200, max: 340, flex: true }] : []),
+      ...design.periods.map(() => ({ min: figure, max: Math.max(figure, 150), flex: !details })),
+      ...(showCagr ? [{ min: 70, max: 100 }] : []),
+      ...(showTrend ? [{ min: 88, max: 280 }] : []),
+      ...(showOptimise ? [{ min: 92, max: 110 }] : []),
+    ]);
+    const first = details ? 2 : 1;
+    return { name: fit[0], source: details ? fit[1] : 0, periods: fit.slice(first, design.periods.length + first), outer: fit.slice(design.periods.length + first) };
+  }, [room, widest, design.periods, details, showCagr, showTrend, showOptimise]);
+  // The source column stays beside the name while the periods scroll, unless that leaves too little room for them
+  const keepSource = details && room >= 760;
+  const problem = details && isDraft && !isEmpty ? approvalProblem(design) : null;
+  const optimised = design.dimensions.filter(d => d.optimise).length;
+
+  const stats = range && rangeSize(range) > 1 ? selectionStats(design, rows, range) : null;
+  const atFormula = atDim ? formulaLabel(design, atDim) : null;
+  const sources = useMemo(() => (atDim && at ? sourcesOf(design, atDim, at.c) : new Set<string>()), [design, atDim, at?.c]); // eslint-disable-line react-hooks/exhaustive-deps
+  const atConfidence = atCell?.status === 'web' ? confidenceLevel(atCell.confidence) : null;
+  const firstProjected = design.periods.findIndex(p => p.projected);
+  const divider = (c: number) => (c === firstProjected && c > 0 ? 'border-l border-l-[#B8B8B8]' : '');
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="v-ds flex-1 min-h-0 min-w-0 flex flex-col">
       <WebValues batchId={batchId} busy={busy || saving} />
       {conflictHere && (
         <div className="shrink-0 px-4 py-2.5 border-b border-[#F0D9B5] bg-[#FFFAF1] flex items-center gap-3 flex-wrap text-[13px]" role="status" data-testid="file-conflict">
@@ -205,220 +489,319 @@ export default function DatasetDesignTable({
           <button className="v-btn ghost sm" onClick={() => setFileConflict(null)}>Keep mine</button>
         </div>
       )}
-      {/* ── Design bar (the Configure bar takes its place while configuring) ── */}
-      {!configuring && (
-      <div className="shrink-0 px-4 py-2.5 border-b border-[#C9DCF7] bg-[#F8FAFD] flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 text-[11.5px] tabular-nums   font-extrabold px-2 py-0.5 rounded-md border text-[#0E6BD8] bg-[#EAF2FE] border-[#C9DCF7]/80 shrink-0">
-            <Table2 className="h-3 w-3" />
-            {isDraft ? 'Draft' : 'Approved'} v{design.version}
-          </span>
-          <span className="text-[11.5px] text-warm-muted truncate">
-            {isDraft
-              ? 'Describe changes in the chat or double-click a cell. Estimates are placeholders until real data is loaded.'
-              : scenarioCount > 0 ? 'Structure approved. Set a new goal in the conversation, or bring in newer data.' : 'Structure approved. Next, choose where the values come from.'}
-          </span>
-        </div>
-        {isDraft ? (
-          <button
-            onClick={() => dispatchAction('approve')}
-            disabled={isEmpty || saving || busy}
-            title={isEmpty ? 'Add at least one row and one period first' : undefined}
-            className="flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#0E6BD8] hover:bg-[#0B5FBF] text-white text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          >
-            {approving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-            {approving ? 'Approving…' : 'Approve structure'}
-          </button>
-        ) : (
-          <div className="flex items-center gap-2 flex-wrap">
-          {!configuring && (
-            <button className={`v-btn sm ${scenarioCount > 0 ? 'sec' : 'primary'}`} onClick={chooseData} disabled={saving || busy || webOpen} title={webOpen ? 'Decide about the web values first' : undefined} data-testid="choose-data"><Upload />{scenarioCount > 0 ? 'Update data' : 'Choose data'}</button>
+      {/* ── Toolbar (the Configure bar takes its place while configuring) ── */}
+      <div className="shrink-0 min-h-11 pl-4 pr-2 py-1.5 flex items-center justify-between gap-x-3 gap-y-1.5 flex-wrap">
+        <span className="flex items-center gap-2 text-[13px] min-w-0" data-testid="sheet-status">
+          {isDraft && !configuring ? (
+            <span className="v-steps" role="group" aria-label="Steps">
+              <button aria-current={details ? undefined : 'step'} onClick={() => setDetails(false)} data-testid="step-table"><i>1</i>Table</button>
+              <ChevronRight aria-hidden="true" />
+              <button aria-current={details ? 'step' : undefined} onClick={() => setDetails(true)} disabled={isEmpty} data-testid="step-details"><i>2</i>Details and approve</button>
+            </span>
+          ) : <b className="font-semibold text-ink">{isDraft ? 'Draft' : 'Approved'}</b>}
+          {problem
+            ? <span className="text-[#B34700]" role="status" data-testid="approval-problem">{problem}</span>
+            : details && isDraft && !configuring
+              ? <span className="text-ink-muted">{optimised === 1 ? '1 row' : `${optimised} rows`} will be optimised</span>
+              : <span className="flex items-center gap-3" data-testid="colour-key">
+                  {inputs.user + inputs.file + inputs.web > 0 && <span className="given">Blue: real data</span>}
+                  {calculated && <span className="text-ink">Black: calculated</span>}
+                  {estimates.size > 0 && <span className="guess">Grey: estimates</span>}
+                </span>}
+          {!configuring && checks.length > 0 && (
+            <button className="v-checks" onClick={goToCheck} title="Show what looks wrong" data-testid="sheet-checks"><TriangleAlert />{checks.length} to check</button>
           )}
-          <button
-            onClick={() => dispatchAction('reopen')}
-            disabled={busy}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DCE3F0] bg-white hover:bg-[#F8FAFD] text-warm-text text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          >
-            {reopening ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PencilLine className="h-3.5 w-3.5 text-warm-muted" />}
-            {reopening ? 'Opening…' : 'Edit structure'}
-          </button>
-          </div>
-        )}
-      </div>
-      )}
-
-      {/* ── Legend ── */}
-      <div className="shrink-0 px-4 py-1.5 border-b border-[#E9EEF6] bg-white v-legend select-none">
-        {LEGEND.map(status => (
-          <span key={status}>
-            <i className={STATUS_CELL_CLASS[status]} style={{ border: `1px solid ${STATUS_SWATCH_BORDER[status]}` }} />
-            {STATUS_LABEL[status]}
-          </span>
-        ))}
-        <span>
-          <i className="bg-[#F8FAFD] shadow-[inset_3px_0_0_#0E6BD8]" style={{ border: '1px solid #DCE3F0' }} />
-          Changed last turn
         </span>
+        <div className="flex items-center gap-1 flex-wrap">
+          {(!isDraft || configuring) && <button className={`v-btn ghost sm ${details ? '!bg-tint !text-btn' : ''}`} onClick={() => setDetails(!details)} aria-pressed={details} title="Show where each figure comes from" data-testid="sheet-details"><Tags />Details</button>}
+          {!isEmpty && !details && <ViewMenu view={view} onChange={changeView} />}
+          {onExport && !(details && isDraft) && <button className="v-btn ghost sm" onClick={onExport} title="Download CSV" data-testid="export-csv"><Download />Export</button>}
+          {!configuring && (isDraft ? (details ? (
+            <>
+              <button className="v-btn ghost sm" onClick={() => setDetails(false)} disabled={approving} data-testid="step-back"><ArrowLeft />Back</button>
+              <button className="v-btn primary sm ml-1" onClick={() => dispatchAction('approve')} disabled={isEmpty || !!problem || saving || busy} title={problem ?? undefined} data-testid="approve-structure">
+                {approving ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}{approving ? 'Approving…' : 'Approve structure'}
+              </button>
+            </>
+          ) : (
+            <button className="v-btn primary sm ml-1" onClick={() => setDetails(true)} disabled={isEmpty} title={isEmpty ? 'Add at least one row and one period first' : 'Check where the figures come from, then approve'} data-testid="step-next">Next<ArrowRight /></button>
+          )
+          ) : (
+            <>
+              <button className="v-btn ghost sm" onClick={() => dispatchAction('reopen')} disabled={busy || saving}>
+                {reopening ? <Loader2 className="animate-spin" /> : <PencilLine />}{reopening ? 'Opening…' : 'Edit structure'}
+              </button>
+              <button className={`v-btn sm ml-1 ${scenarioCount > 0 ? 'sec' : 'primary'}`} onClick={chooseData} disabled={saving || busy || webOpen} title={webOpen ? 'Decide about the web values first' : undefined} data-testid="choose-data"><Upload />{scenarioCount > 0 ? 'Update data' : 'Choose data'}</button>
+            </>
+          ))}
+        </div>
       </div>
 
-      {/* ── Table ── */}
-      {isEmpty ? (
-        <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center p-8 text-center bg-[#F8FAFD]/40">
-          <p className="text-sm font-semibold text-warm-text mb-1">The table is taking shape</p>
-          <p className="text-[12px] text-warm-muted max-w-sm leading-relaxed">
-            {design.periods.length === 0
-              ? 'Tell the advisor which years (or quarters) to cover.'
-              : 'Tell the advisor which metrics to track, for example revenue or store count.'}
+      {design.periods.length === 0 ? (
+        <div className="flex-1 min-h-[300px] flex flex-col items-center justify-center p-8 text-center border-t border-line2">
+          <p className="text-[15px] font-semibold text-ink mb-1">The table is taking shape</p>
+          <p className="text-[13px] text-ink-muted max-w-sm leading-relaxed">
+            Tell the advisor which years (or quarters) to cover.
           </p>
         </div>
       ) : (
-        <div className="v-end flex-1 min-h-0 overflow-auto custom-scrollbar">
-          <table className="w-full border-collapse text-[12px] tabular-nums">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-[#F8FAFD] border-b border-[#E9EEF6]">
-                <th className="sticky left-0 z-20 bg-[#F8FAFD] text-left px-3 py-2 text-[11.5px] tabular-nums font-semibold   text-warm-muted min-w-[180px]">
-                  Dimension
-                </th>
-                <th className="text-left px-2 py-2 text-[11.5px] tabular-nums font-semibold   text-warm-muted">
-                  Unit
-                </th>
-                {design.periods.map(p => (
-                  <th
-                    key={p.key}
-                    title={p.projected ? 'Projected period (not finished yet)' : undefined}
-                    className={`text-right px-3 py-2 text-[10px] tabular-nums font-semibold whitespace-nowrap ${
-                      p.projected ? 'text-[#0B5FBF]' : 'text-warm-muted'
-                    }`}
-                  >
-                    {p.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody ref={bodyRef}>
-              {groups.map(({ group, dimensions }) => (
-                <React.Fragment key={group}>
-                  <tr className="bg-[#F8FAFD]">
-                    <td
-                      colSpan={design.periods.length + 2}
-                      className="sticky left-0 px-3 py-1 text-[11.5px] tabular-nums   text-warm-muted border-b border-[#E9EEF6]"
+        <>
+          {/* ── Formula bar: everything known about the selected cell ── */}
+          {reviewing ? <div className="shrink-0 border-t border-line" /> : (
+          <div className="shrink-0 h-8 flex items-stretch border-y border-line text-[12.5px]" data-testid="formula-bar">
+            <div style={{ width: widths.name + 36 }} className="shrink-0 px-4 flex items-center border-r border-line text-ink-muted min-w-0">
+              <span className="truncate">
+                {range && rangeSize(range) > 1 ? `${range.r1 - range.r0 + 1} × ${range.c1 - range.c0 + 1} selected` : atDim && atPeriod ? `${atDim.name}, ${atPeriod.label}` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              className="flex-1 min-w-0 px-3 text-left truncate text-ink cursor-text tabular-nums"
+              onClick={() => { if (at) startEdit(at); }}
+            >
+              <i className="font-serif text-faint mr-2.5" aria-hidden="true">fx</i>
+              {atFormula ? `= ${atFormula}` : editing ? editing.value : atCell ? String(atCell.value) : ''}
+              {atDim?.unit && <span className="text-faint ml-1.5">{atDim.unit}</span>}
+            </button>
+            {atCell && atCell.status !== 'derived' && (
+              <span className="hidden md:flex items-center px-3 text-faint min-w-0 max-w-[45%]">
+                <span className="truncate">
+                  {[STATUS_LABEL[atCell.status], atConfidence && `${atConfidence} confidence`].filter(Boolean).join(' · ')}
+                  {(atCell.source_name || atCell.source_url) && ' · '}
+                  {atCell.source_url && /^https?:\/\//i.test(atCell.source_url)
+                    ? <a className="text-btn hover:underline" href={atCell.source_url} target="_blank" rel="noopener noreferrer">{atCell.source_name || atCell.source_url}</a>
+                    : atCell.source_name}
+                </span>
+              </span>
+            )}
+          </div>
+          )}
+
+          {/* ── Grid ── */}
+          <div
+            ref={gridRef}
+            role="grid"
+            tabIndex={0}
+            aria-label="Your table"
+            aria-rowcount={rows.length}
+            aria-colcount={design.periods.length}
+            aria-readonly={configuring || reviewing}
+            aria-multiselectable="true"
+            aria-activedescendant={atDim && atPeriod ? cellId(atDim.id, atPeriod.key) : undefined}
+            onKeyDown={onGridKey}
+            onCopy={onCopy}
+            onPaste={onPaste}
+            onFocus={e => { if (e.target === e.currentTarget) setActive(a => a ?? { r: 0, c: 0 }); }}
+            onMouseOver={e => hoverColumn((e.target as HTMLElement).closest<HTMLElement>('[data-c]')?.dataset.c ?? null)}
+            onMouseLeave={() => hoverColumn(null)}
+            className="v-end group/grid flex-1 min-h-0 overflow-auto custom-scrollbar outline-none select-none"
+            data-testid="sheet-grid"
+          >
+            <table role="presentation" className="v-xl" style={{ '--name': `${widths.name + 36}px`, '--kept': `${widths.name + 36 + (keepSource ? widths.source : 0)}px` } as React.CSSProperties}>
+              <colgroup>
+                <col className="w-9" />
+                <col style={{ width: widths.name }} />
+                {details && <col style={{ width: widths.source }} />}
+                {design.periods.map((p, c) => <col key={p.key} data-c={c} style={{ width: widths.periods[c] }} />)}
+                {widths.outer.map((w, i) => <col key={i} style={{ width: w }} />)}
+                <col />
+              </colgroup>
+              <thead>
+                <tr role="row">
+                  <th className="n" aria-hidden="true" />
+                  <th className="name" />
+                  {details && <th className={`from ${keepSource ? 'kept' : ''}`}>Where it comes from</th>}
+                  {design.periods.map((p, c) => (
+                    <th
+                      key={p.key}
+                      role="columnheader"
+                      data-c={c}
+                      title={p.projected ? 'Projected: this period has not finished yet' : undefined}
+                      onMouseDown={e => { if (e.button !== 0 || isEmpty || reviewing) return; e.preventDefault(); selectBlock({ r: 0, c }, { r: lastRow, c }); }}
+                      className={`${divider(c)} ${range && c >= range.c0 && c <= range.c1 ? 'on' : ''}`}
                     >
-                      {group}
-                    </td>
-                  </tr>
-                  {dimensions.map(dim => {
-                    const rowCells = design.cells[dim.id] ?? {};
-                    const isChanged = changed.has(dim.id);
-                    const formula = formulaLabel(design, dim);
-                    return (
-                      <tr key={dim.id} data-row={dim.id} className={`border-b border-[#E9EEF6] ${isChanged ? 'bg-[#F8FAFD]' : ''} ${spot === dim.id ? 'v-spot' : ''}`}>
-                        <td
-                          className={`sticky left-0 z-[1] px-3 py-1.5 text-left ${
-                            isChanged ? 'bg-[#F8FAFD] shadow-[inset_3px_0_0_#0E6BD8]' : 'bg-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            {configuring && lockableLabels?.has(dim.name) && (
-                              <button
-                                onClick={() => onToggleLock?.(dim.name)}
-                                disabled={lockDisabled}
-                                aria-pressed={lockedLabels?.has(dim.name) ?? false}
-                                title={lockedLabels?.has(dim.name) ? 'Locked: this row will not change' : 'Lock this row so it does not change'}
-                                className="p-0.5 rounded hover:bg-[#EAF2FE] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {lockedLabels?.has(dim.name)
-                                  ? <Lock className="h-3.5 w-3.5 text-[#B45309]" />
-                                  : <LockOpen className="h-3.5 w-3.5 text-warm-muted/60" />}
-                              </button>
-                            )}
-                            <span className="font-semibold text-warm-text">{dim.name}</span>
-                            <button
-                              onClick={() => void toggleOptimise(dim.id, !dim.optimise)}
-                              disabled={configuring || saving}
-                              title={dim.optimise
-                                ? 'The optimiser grows this row. Click to keep it as context only.'
-                                : 'Context only: the optimiser does not change this row. Click to optimise it.'}
-                              className={`px-1.5 py-px rounded-full border text-[9.5px] tabular-nums whitespace-nowrap transition-colors cursor-pointer disabled:cursor-default ${
-                                dim.optimise
-                                  ? 'bg-[#EAF2FE] text-[#0B5FBF] border-[#C9DCF7]'
-                                  : 'bg-white text-warm-muted border-dashed border-[#C9D3E5]'
-                              }`}
-                            >
-                              {dim.optimise ? 'Optimised' : 'Not optimised'}
-                            </button>
-                          </div>
-                          {formula && (
-                            <span className="block text-[10px] tabular-nums text-warm-muted">= {formula}</span>
-                          )}
+                      {p.label}
+                    </th>
+                  ))}
+                  {showCagr && <th className="out first" title="Compound annual growth, from the first to the last figure in the row">CAGR</th>}
+                  {showTrend && <th className={`out ${showCagr ? '' : 'first'}`}>Trend</th>}
+                  {showOptimise && <th className="out opth pin" title="The optimiser may change these rows to reach your goal">Optimise</th>}
+                  <th aria-hidden="true" />
+                </tr>
+              </thead>
+              <tbody ref={bodyRef}>
+                {groups.map(({ group, dimensions }) => (
+                  <React.Fragment key={group}>
+                    {(groups.length > 1 || group !== 'General') && (
+                      <tr className="g group/row">
+                        <td className="n" />
+                        <td className="name">
+                          <div className="truncate">{group}</div>
                         </td>
-                        <td className="px-2 py-1.5 text-[10.5px] tabular-nums text-warm-muted whitespace-nowrap">{dim.unit}</td>
-                        {design.periods.map(p => {
-                          const cell = rowCells[p.key];
-                          const isEditing = editing?.dimension === dim.id && editing.period === p.key;
-                          const editable = dim.kind === 'input' && !configuring;
-                          const tip = cell
-                            ? [STATUS_LABEL[cell.status], cell.status === 'web' && confidenceLevel(cell.confidence) && `${confidenceLevel(cell.confidence)} confidence`, cell.source_name, cell.source_url].filter(Boolean).join(' · ')
-                            : editable ? 'Double-click to enter a value' : dim.kind === 'derived' ? 'Calculated when its inputs have values' : 'Empty';
-                          return (
-                            <td
-                              key={p.key}
-                              title={tip}
-                              onDoubleClick={editable ? () => startEdit(dim.id, p.key, cell?.value) : undefined}
-                              className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap ${
-                                cell ? STATUS_CELL_CLASS[cell.status] : 'text-[#C9C3BB]'
-                              } ${editable ? 'cursor-text' : ''} ${flash(`${dim.id}|${p.key}`)}`}
-                            >
-                              {isEditing ? (
-                                <input
-                                  autoFocus
-                                  onFocus={e => e.target.select()}
-                                  value={editValue}
-                                  onChange={e => setEditValue(e.target.value)}
-                                  onKeyDown={handleKeyDown}
-                                  onBlur={() => void commitEdit()}
-                                  aria-label={`${dim.name}, ${p.label}`}
-                                  className="w-20 px-1 py-0.5 text-right text-[12px] tabular-nums text-warm-text bg-white border border-[#0E6BD8] rounded outline-none"
-                                />
-                              ) : cell ? (
-                                <span className={cell.status === 'estimated' ? 'border-b border-dashed border-[#D9B98F]' : ''}>
-                                  {formatDesignValue(cell.value)}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                          );
-                        })}
+                        <td colSpan={design.periods.length + outer} />
                       </tr>
-                    );
-                  })}
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    )}
+                    {dimensions.map(dim => {
+                      const r = rowIndex.get(dim.id)!;
+                      const rowOn = !!range && r >= range.r0 && r <= range.r1;
+                      const format = formats.get(dim.id)!;
+                      const optimise = dim.optimise !== flips.includes(dim.id);
+                      const locked = lockedLabels?.has(dim.name) ?? false;
+                      const growth = view.cagr ? cagr(design, dim) : null;
+                      const rowCheck = configuring ? undefined : checks.find(c => c.dim === dim.id);
+                      return (
+                        <React.Fragment key={dim.id}>
+                        <tr
+                          role="row"
+                          data-row={dim.id}
+                          onClick={e => clickRow(e, dim)}
+                          className={`group/row ${spot === dim.id ? 'v-spot' : ''} ${showOptimise && optimise ? 'opt' : ''} ${reviewing ? 'flips' : ''}`}>
+                          <td
+                            className={`n ${rowOn ? 'on' : ''} ${changed.has(dim.id) && !showOptimise ? 'new' : ''}`}
+                            title={changed.has(dim.id) ? 'Changed last' : undefined}
+                            onMouseDown={e => { if (e.button !== 0 || reviewing) return; e.preventDefault(); selectBlock({ r, c: 0 }, { r, c: lastCol }); }}
+                          >
+                            {r + 1}
+                          </td>
+                          <td role="rowheader" className="name">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {configuring && lockableLabels?.has(dim.name) && (
+                                <button
+                                  onClick={() => onToggleLock?.(dim.name)}
+                                  disabled={lockDisabled}
+                                  aria-pressed={locked}
+                                  aria-label={`Lock ${dim.name}`}
+                                  title={locked ? 'Locked: this row will not change' : 'Lock this row so it does not change'}
+                                  className="shrink-0 p-0.5 rounded hover:bg-tint disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {locked ? <Lock className="h-3.5 w-3.5 text-[#B45309]" /> : <LockOpen className="h-3.5 w-3.5 text-faint" />}
+                                </button>
+                              )}
+                              <span className="nm truncate">{dim.name}</span>
+                              {rowCheck && <button className="warn" onClick={() => setOpenCheck(rowCheck.id)} title="Worth checking" aria-label={`Check ${dim.name}`} data-testid="row-check"><TriangleAlert /></button>}
+                              <span className="ml-auto shrink-0 text-[11.5px] text-faint">{dim.unit}</span>
+                            </div>
+                          </td>
+                          {details && <td className={`from ${keepSource ? 'kept' : ''}`} title={dim.formula ? rowSource(design, dim) : undefined} data-testid="row-source">{rowSource(design, dim)}</td>}
+                          {design.periods.map((p, c) => {
+                            const cell = design.cells[dim.id]?.[p.key];
+                            const isActive = at?.r === r && at.c === c;
+                            const isEditing = editing?.pos.r === r && editing.pos.c === c;
+                            const key = `${dim.id}|${p.key}`;
+                            const delta = moved.get(key);
+                            const text = cell ? format(cell.value) : '';
+                            const corner = !!range && r === range.r1 && c === range.c1 && !configuring && !editing && !filling
+                              && rows.slice(range.r0, range.r1 + 1).some(d => d.kind !== 'derived');
+                            return (
+                              <td
+                                key={p.key}
+                                id={cellId(dim.id, p.key)}
+                                role="gridcell"
+                                data-c={c}
+                                data-active={isActive || undefined}
+                                aria-selected={!!range && inRange(range, r, c)}
+                                onMouseDown={e => {
+                                  if (e.button !== 0 || isEditing || reviewing) return;
+                                  e.preventDefault();
+                                  finishEdit();
+                                  gridRef.current?.focus({ preventScroll: true });
+                                  select({ r, c }, e.shiftKey);
+                                }}
+                                onMouseEnter={e => { if (e.buttons !== 1) return; if (fillRef.current) pullFill({ r, c }); else if (at && !editing) setHead({ r, c }); }}
+                                onDoubleClick={() => { if (!isEditing) startEdit({ r, c }); }}
+                                className={[
+                                  divider(c),
+                                  cell && estimates.has(key) ? 'est' : cell && isReal(cell.status) ? 'given' : '',
+                                  details && cell && isReal(cell.status) ? STATUS_CELL_CLASS[cell.status] : '',
+                                  sources.has(key) ? 'src' : '',
+                                  rowCheck && checks.some(c => c.dim === dim.id && c.period === p.key) ? 'odd' : '',
+                                  filling && inRange(filling, r, c) ? 'fill' : '',
+                                  delta ? 'moved' : '',
+                                  range && rangeSize(range) > 1 && inRange(range, r, c) ? 'sel' : '',
+                                  isActive ? 'act' : '',
+                                  flash(key),
+                                ].join(' ')}
+                              >
+                                {isEditing ? (
+                                  <input
+                                    autoFocus
+                                    inputMode="decimal"
+                                    onFocus={e => { const n = e.target.value.length; e.target.setSelectionRange(n, n); }}
+                                    value={editing.value}
+                                    onChange={e => setEdit({ pos: editing.pos, value: e.target.value })}
+                                    onKeyDown={onEditKey}
+                                    onBlur={() => finishEdit()}
+                                    aria-label={`${dim.name}, ${p.label}`}
+                                    data-testid="cell-input"
+                                  />
+                                ) : text.startsWith('(') ? <span className="neg">{text}</span> : text}
+                                {delta && !isEditing && <span className="delta" data-testid="delta">{delta}</span>}
+                                {corner && <span className="grip" data-testid="fill-handle" onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); startFill(range); }} onDoubleClick={e => e.stopPropagation()} />}
+                              </td>
+                            );
+                          })}
+                          {showCagr && <td className={`out first ${growth && (estimates.has(`${dim.id}|${growth.from}`) || estimates.has(`${dim.id}|${growth.to}`)) ? 'est' : ''}`} data-testid="cagr">{growth && percent(growth.value)}</td>}
+                          {showTrend && <td className={`out ${showCagr ? '' : 'first'}`}><Trend design={design} dim={dim} width={widths.outer[widths.outer.length - 1] - 24} /></td>}
+                          {showOptimise && (
+                            <td className="out pin">
+                              <button role="switch" aria-checked={optimise} aria-label={`Optimise ${dim.name}`} className="v-switch" onClick={() => void toggleOptimise(dim)} disabled={busy || pending.length > 0} title={optimise ? 'The optimiser may change this row' : 'The optimiser leaves this row alone'} />
+                            </td>
+                          )}
+                          <td aria-hidden="true" />
+                        </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
-      {/* ── Footer ── */}
-      <div className="shrink-0 px-4 py-2 border-t border-[#E9EEF6] bg-[#F4F7FC] flex items-center justify-between gap-3 text-[10.5px] text-[#6F7A97] font-mono select-none">
-        <span className="flex items-center gap-1.5">
-          {saving ? (
-            <Loader2 className="h-3 w-3 animate-spin text-[#0E6BD8]" />
-          ) : (
-            <span className={`h-1.5 w-1.5 rounded-full inline-block ${isDraft ? 'bg-[#0E6BD8]' : 'bg-green-500'}`} />
-          )}
-          {saving ? 'Saving…' : configuring ? 'Approved · data prepared' : isDraft ? 'Draft · nothing computed yet' : scenarioCount > 0 ? 'Approved · model built' : 'Approved · waiting for data'}
-        </span>
-        <span>
-          {configuring && lockableLabels && lockableLabels.size > 0 && (
-            <span className="text-[#B45309] mr-2">{lockedLabels?.size ?? 0} Locked ·</span>
-          )}
-          {design.dimensions.length} rows · {design.periods.length} {periodWord}{design.periods.length === 1 ? '' : 's'}
-          {counts.estimated > 0 && ` · ${counts.estimated} estimated`}
-          {counts.interpolated > 0 && ` · ${counts.interpolated} interpolated`}
-          {counts.user > 0 && ` · ${counts.user} yours`}
-        </span>
+      {/* ── Status bar ── */}
+      <div className="shrink-0 min-h-7 px-4 py-1 border-t border-line2 flex items-center justify-between gap-x-4 flex-wrap text-[12px] text-faint tabular-nums select-none">
+        {details && !saving && inputs.total > 0 ? (
+          <span className="v-legend" data-testid="sheet-sources">
+            <span>
+              {inputs.user + inputs.file + inputs.web === 0
+                ? 'All inputs are estimates. Type over them, or upload your data.'
+                : inputs.user + inputs.file + inputs.web === inputs.total
+                  ? 'No estimates left in the inputs'
+                  : `${inputs.total - inputs.user - inputs.file - inputs.web} of ${inputs.total} inputs are still estimates`}
+            </span>
+            {REAL.filter(s => inputs[s] > 0).map(s => (
+              <span key={s}><i className={STATUS_CELL_CLASS[s]} style={{ border: `1px solid ${STATUS_SWATCH_BORDER[s]}` }} />{STATUS_LABEL[s]} {inputs[s]}</span>
+            ))}
+          </span>
+        ) : (
+          <span role="status">
+            {saving ? 'Saving…' : configuring && lockableLabels && lockableLabels.size > 0 ? `${lockedLabels?.size ?? 0} of ${lockableLabels.size} rows locked` : configuring || isEmpty ? '' : 'Type in any cell, or paste from Excel'}
+          </span>
+        )}
+        {reviewing && <span className="ml-auto" data-testid="review-hint">Click a row to turn optimising on or off. Go back to change figures.</span>}
+        {stats && (
+          <span className="flex gap-4 ml-auto" data-testid="sheet-stats">
+            {stats.average !== null && <span>Average <b className="font-semibold text-ink-muted">{num(stats.average)}</b></span>}
+            <span>Count <b className="font-semibold text-ink-muted">{stats.count}</b></span>
+            {stats.sum !== null && <span>Sum <b className="font-semibold text-ink-muted">{num(stats.sum)}</b></span>}
+          </span>
+        )}
       </div>
+
+      {shownCheck && (
+        <CheckCard
+          key={shownCheck.id}
+          check={shownCheck}
+          at={shownCheck.period ? cellAt(shownCheck.dim, shownCheck.period) : rowAt(shownCheck.dim)}
+          within={gridRef}
+          onIgnore={() => { setOpenCheck(null); ignoreCheck(shownCheck.id); focusGrid(); }}
+          onClose={() => setOpenCheck(null)}
+        />
+      )}
+      <CellNote note={note} within={gridRef} onClose={() => setNote(null)} />
     </div>
   );
 }

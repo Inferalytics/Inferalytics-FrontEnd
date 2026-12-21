@@ -524,3 +524,60 @@
 .v-scale { padding: 4px; }
 .v-scale button[aria-pressed=true] { background: var(--tint); border-color: transparent; color: var(--btn); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .v-sheetpop { animation: none; } }
+/* Labels over runs of periods ("Actuals"), in a thin row above the year headers; both rows stay in view */
+.v-xl thead.two tr.pg th { height: 24px; top: 0; border-bottom-color: var(--line2); font-size: 11.5px; font-weight: 600; color: var(--faint); text-align: center; padding: 0 6px; }
+.v-xl thead.two tr.pg th.lab { overflow: hidden; text-overflow: ellipsis; }
+.v-xl thead.two tr.pg th.lab span { display: block; border-bottom: 2px solid #CFCFCF; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
+.v-xl thead.two tr:not(.pg) th { top: 24px; }
+.v-xl tr.pg th + th.lab, .v-xl tr.pg th.lab + th { border-left: 0; }
+/* Summary columns after the periods: CAGR, change, average, total */
+.v-xl th.sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.v-xl td.sum { color: var(--ink); font-weight: 600; }
+.v-xl td.sum.est { color: var(--guess); }
+/* Row groups fold away; their rows sit indented under the heading */
+.v-xl .g .fold { display: flex; align-items: center; gap: 4px; max-width: 100%; margin-left: -4px; padding: 2px 4px; border-radius: 4px; font: inherit; font-weight: 700; color: var(--ink); }
+.v-xl .g .fold:hover { background: var(--hover); }
+.v-xl .g .fold svg { width: 14px; height: 14px; flex: none; color: var(--faint); }
+.v-xl .g .fold .cnt { margin-left: 4px; font-weight: 500; font-size: 11.5px; color: var(--faint); }
+.v-xl tr.in > .name { padding-left: 28px; }
+/* Starting structures on the new-workspace page */
+.v-tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.v-tpl { gap: 3px !important; padding: 14px !important; }
+.v-tpl .ic { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 6px; border-radius: 7px; background: var(--tint); color: var(--btn); }
+.v-tpl .ic svg { width: 15px; height: 15px; }
+.v-tpl b { font-size: 14px; color: var(--ink); }
+.v-tpl > span:last-child { font-size: 12.5px; line-height: 1.45; color: var(--muted-ink); }
+.v-tpl:disabled { cursor: default; transform: none; }
+/* Recent activity: delete sits at the end of the row and shows on hover or focus */
+.v-recent li.has-del { position: relative; }
+.v-recent li.has-del > button:not(.del) { padding-right: 52px; }
+.v-recent .del { position: absolute; z-index: 1; right: 10px; top: 50%; transform: translateY(-50%); width: 30px !important; height: 30px; padding: 0 !important; display: grid !important; place-items: center; border-radius: 6px; color: var(--faint); opacity: 0; transition: opacity .15s, background .15s, color .15s; }
+.v-recent .del svg { width: 15px; height: 15px; }
+.v-recent li:hover .del, .v-recent .del:focus-visible { opacity: 1; }
+.v-recent .del:hover { background: #FCEBEE; color: var(--err); }
+@media (hover: none) { .v-recent .del { opacity: 1; } }
+/* The working behind an answer (tables, code, calculations), folded under it */
+.v-more { margin-top: 6px; }
+.v-more > summary { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 2px; border-radius: 5px; font-size: 12.5px; font-weight: 600; color: var(--faint); cursor: pointer; list-style: none; user-select: none; }
+.v-more > summary::-webkit-details-marker { display: none; }
+.v-more > summary::before { content: ''; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; margin: 0 4px; transition: transform .15s; }
+.v-more[open] > summary::before { transform: rotate(90deg); }
+.v-more > summary:hover { color: var(--ink); background: var(--page); }
+.v-more-body { margin-top: 6px; padding: 8px 10px; border-left: 2px solid var(--line); font-size: 12.5px; color: var(--muted-ink); overflow-x: auto; }
+/* Workspace steps above the view: Design → Add data → Goals → Model */
+.v-stepbar { display: none; align-items: center; gap: 2px; margin: 0 6px 0 2px; padding: 0; list-style: none; font-size: 13px; color: var(--faint); white-space: nowrap; }
+@media (min-width: 900px) { .v-stepbar { display: flex; } .v-stepbar ~ * .v-segs, .v-stepbar ~ .v-pill .v-segs { display: none; } }
+.v-stepbar li { display: flex; align-items: center; gap: 6px; }
+.v-stepbar .sep { width: 13px; height: 13px; margin: 0 4px; color: #C3CBDA; }
+.v-stepbar .dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line2); font-size: 10.5px; font-weight: 700; }
+.v-stepbar .dot svg { width: 11px; height: 11px; }
+.v-stepbar .done { color: var(--muted-ink); }
+.v-stepbar .done .dot { background: #E6F5EE; color: var(--ok); }
+.v-stepbar .now { color: var(--ink); font-weight: 600; }
+.v-stepbar .now .dot { background: var(--btn); color: #fff; }
+/* Delete on the Continue card, in its bottom corner; shows on hover or focus */
+.v-card-del { position: absolute; right: 14px; bottom: 14px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--faint); opacity: 0; transition: opacity .15s, background .15s, color .15s; }
+.v-card-del svg { width: 15px; height: 15px; }
+section:hover > .v-card-del, .v-card-del:focus-visible { opacity: 1; }
+.v-card-del:hover { background: #FCEBEE; color: var(--err); }
+@media (hover: none) { .v-card-del { opacity: 1; } }

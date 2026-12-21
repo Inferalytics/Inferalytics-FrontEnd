@@ -29,6 +29,7 @@ import type {
   AgentRequest,
   AgentResponse,
   DatasetDesign,
+  DesignTemplateInfo,
   DesignCellEdit,
 } from '../types/api.ts';
 
@@ -274,6 +275,12 @@ export const api = {
   },
 
   /** Save cells edited in the table. 409 = the table changed since `version`; 400 = invalid edit. */
+  /** The starting structures offered on the new-workspace page. */
+  getDesignTemplates: async () => {
+    const res = await axiosClient.get<DesignTemplateInfo[]>('/api/data-ops-agent/dataset-design/templates');
+    return res.data;
+  },
+
   patchDatasetDesignCells: async (batchId: string, version: number, edits: DesignCellEdit[]) => {
     const res = await axiosClient.patch<DatasetDesign>('/api/data-ops-agent/dataset-design/cells', {
       batch_id: batchId,

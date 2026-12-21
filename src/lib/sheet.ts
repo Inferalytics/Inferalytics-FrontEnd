@@ -1,4 +1,4 @@
-import type { DatasetDesign, DesignCell, DesignCellEdit, DesignDimension } from '../types/api.ts';
+import type { DatasetDesign, DesignCell, DesignCellEdit, DesignDimension, SummaryMeasure } from '../types/api.ts';
 import { parseCellInput } from './datasetDesign.ts';
 import { calculate, type Scale } from './sheetView.ts';
 
@@ -66,7 +66,40 @@ export function applyEdits(design: DatasetDesign, edits: DesignCellEdit[]): Data
     });
     cells[dim.id] = row;
   }
-  return { ...design, cells };
+  return withSummaries({ ...design, cells });
+}
+
+/** One summary figure, as the server calculates it; null when there is no such figure. */
+export function summaryValue(measure: SummaryMeasure, values: number[], years: number): number | null {
+  const first = values[0], last = values[values.length - 1];
+  if (measure === 'total') return values.reduce((a, b) => a + b, 0);
+  if (measure === 'average') return values.reduce((a, b) => a + b, 0) / values.length;
+  if (first === 0) return null;
+  if (measure === 'change') return (last / first - 1) * 100;
+  if (first < 0 || last < 0 || years <= 0) return null;
+  return ((last / first) ** (1 / years) - 1) * 100;
+}
+
+/** The summary columns worked out again from the cells, so they follow an edit before the server answers. */
+export function withSummaries(design: DatasetDesign): DatasetDesign {
+  if (!design.summaries?.length) return design;
+  const keys = design.periods.map(p => p.key);
+  const summaries = design.summaries.map(s => {
+    const a = keys.indexOf(s.start), b = keys.indexOf(s.end);
+    const values: Record<string, number> = {};
+    if (a >= 0 && b >= a) {
+      const span = keys.slice(a, b + 1);
+      const years = (span.length - 1) / (design.granularity === 'yearly' ? 1 : 4);
+      for (const id of s.dimensions) {
+        const row = design.cells[id] ?? {};
+        if (span.some(k => !row[k])) continue;
+        const v = summaryValue(s.measure, span.map(k => row[k].value), years);
+        if (v !== null) values[id] = Number(v.toFixed(6));
+      }
+    }
+    return { ...s, values };
+  });
+  return { ...design, summaries };
 }
 
 /** Keys (`row|period`) of every figure that is an estimate or is calculated from one. */

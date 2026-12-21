@@ -705,6 +705,36 @@ export interface DesignCell {
   confidence?: number | null;
 }
 
+export type SummaryMeasure = 'cagr' | 'change' | 'average' | 'total';
+
+/** A column after the periods, e.g. "CAGR 2024–2027", calculated over start..end for the rows in `dimensions`. */
+export interface DesignSummary {
+  id: string;
+  label: string;
+  measure: SummaryMeasure;
+  start: string;
+  end: string;
+  dimensions: string[];
+  /** row id → value; a row in `dimensions` without a value cannot be calculated */
+  values: Record<string, number>;
+}
+
+/** A label over a run of periods, e.g. "Actuals" over FY2020–FY2023. */
+export interface PeriodGroup {
+  label: string;
+  start: string;
+  end: string;
+}
+
+export type DesignTemplate = 'market' | 'financial' | 'blank';
+
+/** A starting structure offered on the new-workspace page. */
+export interface DesignTemplateInfo {
+  id: DesignTemplate;
+  title: string;
+  description: string;
+}
+
 export interface DatasetDesign {
   version: number;
   status: 'draft' | 'approved';
@@ -713,6 +743,10 @@ export interface DatasetDesign {
   dimensions: DesignDimension[];
   /** dimension id → period key → cell; a missing entry is an empty cell */
   cells: Record<string, Record<string, DesignCell>>;
+  /** Missing on designs saved before summary columns existed */
+  summaries?: DesignSummary[];
+  period_groups?: PeriodGroup[];
+  template?: DesignTemplate | null;
   /** dimension ids added or changed by the most recent edit */
   last_changed: string[];
   updated_at: string | null;
@@ -757,6 +791,8 @@ export interface AgentRequest {
   conversation_history?: ConversationTurn[];
   optimization_settings?: OptimizationSettings;
   dataset_action?: DatasetAction;
+  /** Only with a workspace's first message, and never with optimization_settings or dataset_action */
+  design_template?: DesignTemplate;
 }
 
 export interface AgentResponse {

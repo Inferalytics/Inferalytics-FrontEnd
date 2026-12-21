@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DatasetDesign, DesignFormula } from '../src/types/api.ts';
 import { checkTable } from '../src/lib/sheetChecks.ts';
-import { cagr, trendLine } from '../src/lib/sheetView.ts';
-import { applyEdits, rowFormatter } from '../src/lib/sheet.ts';
+import { trendLine } from '../src/lib/sheetView.ts';
+import { applyEdits, rowFormatter, summaryValue, withSummaries } from '../src/lib/sheet.ts';
 import { formulaLabel, parseCellInput } from '../src/lib/datasetDesign.ts';
 
 const YEARS = [2022, 2023, 2024, 2025];
@@ -59,10 +59,34 @@ test('finds a figure with a zero too many, and only that one', () => {
   }
 });
 
-test('CAGR uses the first and last figure, and leaves out rates', () => {
-  assert.equal(cagr(wrong, wrong.dimensions[0])!.value.toFixed(2), '6.92');
-  assert.equal(cagr(wrong, wrong.dimensions[3]), null);
-  assert.equal(cagr(applyEdits(wrong, [{ dimension: 'price', period: 'FY2025', value: -1 }]), wrong.dimensions[0]), null);
+test('summary figures follow the server: cagr, change, average and total', () => {
+  assert.equal(summaryValue('cagr', [100, 110, 121], 2)!.toFixed(6), '10.000000');
+  assert.equal(summaryValue('change', [100, 110, 121], 2)!.toFixed(6), '21.000000');
+  assert.equal(summaryValue('average', [1, 2, 6], 2), 3);
+  assert.equal(summaryValue('total', [1, 2, 6], 2), 9);
+  assert.equal(summaryValue('cagr', [0, 5], 1), null);
+  assert.equal(summaryValue('change', [0, 5], 1), null);
+  assert.equal(summaryValue('cagr', [-1, 5], 1), null);
+  assert.equal(summaryValue('change', [-10, -5], 1), -50);
+});
+
+test('summary columns update with an edit, and stay empty with a gap or for other rows', () => {
+  const withCagr: DatasetDesign = {
+    ...wrong,
+    summaries: [{ id: 's', label: 'CAGR', measure: 'cagr', start: 'FY2022', end: 'FY2024', dimensions: ['price', 'units'], values: {} }],
+  };
+  const before = withSummaries(withCagr).summaries![0].values;
+  assert.ok('price' in before && !('rev' in before));
+  const after = applyEdits(withCagr, [{ dimension: 'price', period: 'FY2024', value: 4 * before.price }]).summaries![0].values;
+  assert.notEqual(after.price, before.price);
+  const gap = applyEdits(withCagr, [{ dimension: 'price', period: 'FY2023', value: null }]).summaries![0].values;
+  assert.ok(!('price' in gap));
+  const quarterly = withSummaries({ ...withCagr, granularity: 'quarterly' }).summaries![0].values;
+  assert.ok(quarterly.price > before.price);
+});
+
+test('designs without summary columns are left as they are', () => {
+  assert.equal(withSummaries(wrong), wrong);
 });
 
 test('the trend line is dashed from the last finished period on', () => {

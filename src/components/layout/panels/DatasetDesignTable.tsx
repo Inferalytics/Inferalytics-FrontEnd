@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Download, Loader2, Lock, LockOpen, PencilLine, Tags, TriangleAlert, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, ChevronRight, Download, Loader2, Lock, LockOpen, PencilLine, Tags, TriangleAlert, Upload } from 'lucide-react';
 import api from '../../../api';
 import { useStore } from '../../../store/useStore';
 import WebValues from './WebValues';
@@ -10,7 +10,7 @@ import { useUi } from '../../../store/useUi';
 import { chooseData } from '../../../lib/links';
 import { useWorkspaceProgress } from '../useWorkspaceProgress';
 import { useCellFlash } from '../../../lib/motion';
-import type { DatasetAction, DatasetDesign, DesignCellEdit, DesignCellStatus, DesignDimension } from '../../../types/api';
+import type { DatasetAction, DatasetDesign, DesignCellEdit, DesignCellStatus, DesignDimension, DesignSummary } from '../../../types/api';
 import { confidenceLevel } from '../../../lib/runInfo';
 import { STATUS_CELL_CLASS, STATUS_LABEL, STATUS_SWATCH_BORDER, approvalProblem, formulaLabel, groupDimensions, parseCellInput, rowSource } from '../../../lib/datasetDesign';
 import {
@@ -19,7 +19,7 @@ import {
   columnWidth, figureWidth, fitColumns, effects, fillEdits, inputSources, sourcesOf, stretch, type CellRange,
 } from '../../../lib/sheet';
 import { checkTable } from '../../../lib/sheetChecks';
-import { cagr, loadView, saveView, type SheetView } from '../../../lib/sheetView';
+import { loadView, saveView, type SheetView } from '../../../lib/sheetView';
 import { CheckCard, Trend, ViewMenu } from './SheetExtras';
 import { CellNote, type Note } from './SheetParts';
 
@@ -43,6 +43,12 @@ interface DatasetDesignTableProps {
 }
 
 const percent = rowFormatter([], '%');
+const SUMMARY_TITLE: Record<DesignSummary['measure'], string> = {
+  cagr: 'Compound annual growth over these periods',
+  change: 'Change from the first to the last period, in %',
+  average: 'Average over these periods',
+  total: 'Total over these periods',
+};
 const cellId = (dimension: string, period: string) => `cell-${dimension}-${period}`;
 const num = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -79,12 +85,13 @@ export default function DatasetDesignTable({
   const changeView = (v: SheetView) => { setView(v); saveView(v); };
   // Columns around the periods. Building the table: growth on the right. With Details on: where each row comes
   // from beside its name, and optimising on the right
-  const showCagr = view.cagr && !details;
+  // Summary columns (CAGR, change, average, total) come from the table itself, and show while building it
+  const summaries = useMemo(() => (details ? [] : (design.summaries ?? []).filter(x => x.dimensions.length > 0)), [details, design.summaries]);
   const showTrend = view.trend && !details;
   const showOptimise = details && !configuring;
   // The approval step is for checking: figures are changed in the first step
   const reviewing = showOptimise && saved.status === 'draft';
-  const outer = 1 + Number(showCagr) + Number(showTrend) + Number(details) + Number(showOptimise);
+  const outer = 1 + summaries.length + Number(showTrend) + Number(details) + Number(showOptimise);
   const [active, setActive] = useState<CellPos | null>(null);
   const [head, setHead] = useState<CellPos | null>(null);
   const [editing, setEditing] = useState<{ pos: CellPos; value: string } | null>(null);
@@ -93,8 +100,18 @@ export default function DatasetDesignTable({
   const gridRef = useRef<HTMLDivElement>(null);
 
   const groups = useMemo(() => groupDimensions(design), [design]);
-  // The rows in the order they are shown; selections count in these
-  const rows = useMemo(() => groups.flatMap(g => g.dimensions), [groups]);
+  const titled = groups.length > 1 || (groups.length === 1 && groups[0].group !== 'General');
+  // Groups folded away by the user, remembered per workspace
+  const foldKey = `sheet-folded:${batchId}`;
+  const [folded, setFolded] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(foldKey) ?? '[]') as string[]; } catch { return []; } });
+  const fold = (group: string, open = folded.includes(group)) => {
+    const next = open ? folded.filter(g => g !== group) : [...folded, group];
+    setFolded(next);
+    try { localStorage.setItem(foldKey, JSON.stringify(next)); } catch { /* private window */ }
+  };
+  const isFolded = (group: string) => titled && folded.includes(group);
+  // The rows in the order they are shown; selections and the keyboard count in these, so folded rows are skipped
+  const rows = useMemo(() => groups.flatMap(g => (isFolded(g.group) ? [] : g.dimensions)), [groups, folded, titled]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowIndex = useMemo(() => new Map(rows.map((d, i) => [d.id, i])), [rows]);
   const estimates = useMemo(() => estimatedCells(design), [design]);
   const inputs = useMemo(() => inputSources(design), [design]);
@@ -127,12 +144,14 @@ export default function DatasetDesignTable({
     const dim = design.dimensions.find(d => d.name === wanted);
     if (dim) {
       requestAnimationFrame(() => {
+        if (isFolded(dim.group)) fold(dim.group, true);
         setSpot(dim.id);
         bodyRef.current?.querySelector(`[data-row="${CSS.escape(dim.id)}"]`)?.scrollIntoView({ block: 'center' });
       });
     }
     setParams(p => { const n = new URLSearchParams(p); n.delete('row'); return n; }, { replace: true });
-  }, [wanted, design.dimensions, setParams]);
+    // runs once per link; unfolding reads the folds of that moment
+  }, [wanted, design.dimensions, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!spot) return;
     const t = setTimeout(() => setSpot(null), 2600);
@@ -275,6 +294,8 @@ export default function DatasetDesignTable({
   const goToCheck = () => {
     const c = checks[(checks.findIndex(x => x.id === openCheck) + 1) % checks.length];
     if (!c) return;
+    const hidden = design.dimensions.find(d => d.id === c.dim && isFolded(d.group));
+    if (hidden) { fold(hidden.group, true); return; }
     const to = { r: rowIndex.get(c.dim) ?? 0, c: Math.max(0, design.periods.findIndex(p => p.key === c.period)) };
     setActive(to);
     setHead(null);
@@ -437,6 +458,32 @@ export default function DatasetDesignTable({
     }
   };
 
+  // Labels over the periods ("Actuals" over 2020–2023), as runs of columns; gaps get an empty run
+  const labels = useMemo(() => {
+    const keys = design.periods.map(p => p.key);
+    const marks = (design.period_groups ?? [])
+      .map(g => ({ label: g.label, a: keys.indexOf(g.start), b: keys.indexOf(g.end) }))
+      .filter(g => g.a >= 0 && g.b >= g.a)
+      .sort((x, y) => x.a - y.a);
+    if (marks.length === 0) return [];
+    const out: { at: number; span: number; label: string }[] = [];
+    let c = 0;
+    for (const m of marks) {
+      if (m.a < c) continue;
+      if (m.a > c) out.push({ at: c, span: m.a - c, label: '' });
+      out.push({ at: m.a, span: m.b - m.a + 1, label: m.label });
+      c = m.b + 1;
+    }
+    if (c < keys.length) out.push({ at: c, span: keys.length - c, label: '' });
+    return out;
+  }, [design.periods, design.period_groups]);
+
+  // A summary is grey when a figure it is worked out from is an estimate
+  const summaryFromEstimates = (x: DesignSummary, dim: string) => {
+    const keys = design.periods.map(p => p.key);
+    return keys.slice(keys.indexOf(x.start), keys.indexOf(x.end) + 1).some(k => estimates.has(`${dim}|${k}`));
+  };
+
   const widest = useMemo(
     () => Math.max(0, ...rows.flatMap(d => Object.values(design.cells[d.id] ?? {}).map(c => figureWidth(formats.get(d.id)!(c.value))))),
     [rows, design.cells, formats],
@@ -458,13 +505,13 @@ export default function DatasetDesignTable({
       room > 0 && room < 640 ? { min: 150, max: 150 } : { min: 216, max: 300 },
       ...(details ? [{ min: 200, max: 340, flex: true }] : []),
       ...design.periods.map(() => ({ min: figure, max: Math.max(figure, 150), flex: !details })),
-      ...(showCagr ? [{ min: 70, max: 100 }] : []),
+      ...summaries.map(x => ({ min: Math.max(84, Math.ceil(x.label.length * 7.6) + 26), max: 170 })),
       ...(showTrend ? [{ min: 88, max: 280 }] : []),
       ...(showOptimise ? [{ min: 92, max: 110 }] : []),
     ]);
     const first = details ? 2 : 1;
     return { name: fit[0], source: details ? fit[1] : 0, periods: fit.slice(first, design.periods.length + first), outer: fit.slice(design.periods.length + first) };
-  }, [room, widest, design.periods, details, showCagr, showTrend, showOptimise]);
+  }, [room, widest, design.periods, details, summaries, showTrend, showOptimise]);
   // The source column stays beside the name while the periods scroll, unless that leaves too little room for them
   const keepSource = details && room >= 760;
   const problem = details && isDraft && !isEmpty ? approvalProblem(design) : null;
@@ -503,7 +550,9 @@ export default function DatasetDesignTable({
             ? <span className="text-[#B34700]" role="status" data-testid="approval-problem">{problem}</span>
             : details && isDraft && !configuring
               ? <span className="text-ink-muted">{optimised === 1 ? '1 row' : `${optimised} rows`} will be optimised</span>
-              : <span className="flex items-center gap-3" data-testid="colour-key">
+              : inputs.total > 0 && inputs.user + inputs.file + inputs.web === 0
+                ? <span className="text-ink-muted" data-testid="estimates-note">Conceptual workbook — values are estimates</span>
+                : <span className="flex items-center gap-3" data-testid="colour-key">
                   {inputs.user + inputs.file + inputs.web > 0 && <span className="given">Blue: real data</span>}
                   {calculated && <span className="text-ink">Black: calculated</span>}
                   {estimates.size > 0 && <span className="guess">Grey: estimates</span>}
@@ -607,7 +656,16 @@ export default function DatasetDesignTable({
                 {widths.outer.map((w, i) => <col key={i} style={{ width: w }} />)}
                 <col />
               </colgroup>
-              <thead>
+              <thead className={labels.length ? 'two' : undefined}>
+                {labels.length > 0 && (
+                  <tr className="pg" data-testid="period-groups">
+                    <th className="n" aria-hidden="true" />
+                    <th className="name" />
+                    {details && <th className={`from ${keepSource ? 'kept' : ''}`} />}
+                    {labels.map(l => <th key={`${l.at}`} colSpan={l.span} className={l.label ? 'lab' : ''} title={l.label || undefined}>{l.label && <span>{l.label}</span>}</th>)}
+                    <th colSpan={outer} />
+                  </tr>
+                )}
                 <tr role="row">
                   <th className="n" aria-hidden="true" />
                   <th className="name" />
@@ -624,8 +682,8 @@ export default function DatasetDesignTable({
                       {p.label}
                     </th>
                   ))}
-                  {showCagr && <th className="out first" title="Compound annual growth, from the first to the last figure in the row">CAGR</th>}
-                  {showTrend && <th className={`out ${showCagr ? '' : 'first'}`}>Trend</th>}
+                  {summaries.map((x, i) => <th key={x.id} className={`out sum ${i === 0 ? 'first' : ''}`} title={SUMMARY_TITLE[x.measure]} data-testid="summary-head">{x.label}</th>)}
+                  {showTrend && <th className={`out ${summaries.length ? '' : 'first'}`}>Trend</th>}
                   {showOptimise && <th className="out opth pin" title="The optimiser may change these rows to reach your goal">Optimise</th>}
                   <th aria-hidden="true" />
                 </tr>
@@ -633,22 +691,25 @@ export default function DatasetDesignTable({
               <tbody ref={bodyRef}>
                 {groups.map(({ group, dimensions }) => (
                   <React.Fragment key={group}>
-                    {(groups.length > 1 || group !== 'General') && (
+                    {titled && (
                       <tr className="g group/row">
                         <td className="n" />
                         <td className="name">
-                          <div className="truncate">{group}</div>
+                          <button className="fold" onClick={() => fold(group)} aria-expanded={!isFolded(group)} title={isFolded(group) ? 'Show these rows' : 'Hide these rows'} data-testid="group-fold">
+                            {isFolded(group) ? <ChevronRight /> : <ChevronDown />}
+                            <span className="truncate">{group}</span>
+                            {isFolded(group) && <span className="cnt">{dimensions.length}</span>}
+                          </button>
                         </td>
                         <td colSpan={design.periods.length + outer} />
                       </tr>
                     )}
-                    {dimensions.map(dim => {
+                    {!isFolded(group) && dimensions.map(dim => {
                       const r = rowIndex.get(dim.id)!;
                       const rowOn = !!range && r >= range.r0 && r <= range.r1;
                       const format = formats.get(dim.id)!;
                       const optimise = dim.optimise !== flips.includes(dim.id);
                       const locked = lockedLabels?.has(dim.name) ?? false;
-                      const growth = view.cagr ? cagr(design, dim) : null;
                       const rowCheck = configuring ? undefined : checks.find(c => c.dim === dim.id);
                       return (
                         <React.Fragment key={dim.id}>
@@ -656,7 +717,7 @@ export default function DatasetDesignTable({
                           role="row"
                           data-row={dim.id}
                           onClick={e => clickRow(e, dim)}
-                          className={`group/row ${spot === dim.id ? 'v-spot' : ''} ${showOptimise && optimise ? 'opt' : ''} ${reviewing ? 'flips' : ''}`}>
+                          className={`group/row ${titled ? 'in' : ''} ${spot === dim.id ? 'v-spot' : ''} ${showOptimise && optimise ? 'opt' : ''} ${reviewing ? 'flips' : ''}`}>
                           <td
                             className={`n ${rowOn ? 'on' : ''} ${changed.has(dim.id) && !showOptimise ? 'new' : ''}`}
                             title={changed.has(dim.id) ? 'Changed last' : undefined}
@@ -741,8 +802,15 @@ export default function DatasetDesignTable({
                               </td>
                             );
                           })}
-                          {showCagr && <td className={`out first ${growth && (estimates.has(`${dim.id}|${growth.from}`) || estimates.has(`${dim.id}|${growth.to}`)) ? 'est' : ''}`} data-testid="cagr">{growth && percent(growth.value)}</td>}
-                          {showTrend && <td className={`out ${showCagr ? '' : 'first'}`}><Trend design={design} dim={dim} width={widths.outer[widths.outer.length - 1] - 24} /></td>}
+                          {summaries.map((x, i) => {
+                            const v = x.dimensions.includes(dim.id) ? x.values[dim.id] : undefined;
+                            return (
+                              <td key={x.id} className={`out sum ${i === 0 ? 'first' : ''} ${v !== undefined && summaryFromEstimates(x, dim.id) ? 'est' : ''}`} data-testid="summary">
+                                {v === undefined ? '' : x.measure === 'cagr' || x.measure === 'change' ? percent(v) : formats.get(dim.id)!(v)}
+                              </td>
+                            );
+                          })}
+                          {showTrend && <td className={`out ${summaries.length ? '' : 'first'}`}><Trend design={design} dim={dim} width={widths.outer[widths.outer.length - 1] - 24} /></td>}
                           {showOptimise && (
                             <td className="out pin">
                               <button role="switch" aria-checked={optimise} aria-label={`Optimise ${dim.name}`} className="v-switch" onClick={() => void toggleOptimise(dim)} disabled={busy || pending.length > 0} title={optimise ? 'The optimiser may change this row' : 'The optimiser leaves this row alone'} />

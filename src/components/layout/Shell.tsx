@@ -8,6 +8,7 @@ import { useWorkspaceProgress } from './useWorkspaceProgress';
 import ViewRail, { PAGE_TITLE, VIEWS } from './ViewRail';
 import { canonicalTab, viewPath } from '../../lib/links';
 import StatusPill, { useWorkspacePhase } from './StatusPill';
+import StepBar from './StepBar';
 import { useUi } from '../../store/useUi';
 import { MessageSquare } from 'lucide-react';
 import { usePresence, useReopened } from '../../lib/motion';
@@ -201,6 +202,7 @@ export default function Shell() {
           <div className={`flex-1 min-w-0 min-h-0 flex flex-col transition-[padding] duration-200 motion-reduce:transition-none ${!leftSidebarOpen && !focus ? 'pb-[calc(var(--float-base,46px)+14px)]' : ''}`}>
             {!focus && (
               <div className="h-11 shrink-0 flex items-center gap-2 pb-2">
+                <StepBar busy={busy} />
                 <StatusPill busy={busy} />
                 {view && tab !== 'table' && <span className="hidden md:inline text-[13px] text-faint truncate">{view.label} · {view.hint}</span>}
               </div>

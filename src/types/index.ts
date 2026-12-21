@@ -244,6 +244,8 @@ export interface GlobalState {
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
   setLeftSidebarOpen: (open: boolean) => void;
+  /** Whether the user last chose to have the conversation open on a wide screen; this is what is remembered. */
+  chatOpenPref: boolean;
   setRightSidebarOpen: (open: boolean) => void;
 
   /** Tracks which stage of the full-scenario pipeline is actively running */

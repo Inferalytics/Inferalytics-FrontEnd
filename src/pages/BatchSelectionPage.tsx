@@ -1,14 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUser } from '@clerk/clerk-react';
-import { ArrowRight, ArrowLeft, AlertCircle, Paperclip, Upload, FileText, X, Menu as MenuIcon, Clock, Plus, FolderOpen } from 'lucide-react';
+import { ArrowRight, ArrowLeft, AlertCircle, Paperclip, Upload, FileText, X, Menu as MenuIcon, Clock, Plus, FolderOpen, Trash2, Globe2, Calculator, Square } from 'lucide-react';
 import { AccountMenu } from '../components/layout/TopBar';
 import AppSidebar from '../components/layout/AppSidebar';
 import { VIEWS } from '../components/layout/ViewRail';
 import { setPendingStart } from '../lib/pendingStart';
+import api from '../api';
+import { Dialog } from '../components/v4/Menu';
+import { toast } from '../components/v4/Toast';
+import type { DesignTemplate, DesignTemplateInfo } from '../types/api';
 import { useStore } from '../store/useStore';
 import { useUi } from '../store/useUi';
-import { useWorkspaceMetas, workspaceHref, progressLabel, timeAgo, FOCUS_START_EVENT, NEW_WORKSPACE_PATH } from '../lib/workspaceMeta';
+import { useWorkspaceMetas, workspaceHref, progressLabel, timeAgo, forgetWorkspaceMeta, FOCUS_START_EVENT, NEW_WORKSPACE_PATH } from '../lib/workspaceMeta';
+
+const TEMPLATE_ICON: Record<DesignTemplate, typeof Globe2> = { market: Globe2, financial: Calculator, blank: Square };
 
 const TONE: Record<string, string> = { ok: 'var(--ok)', work: 'var(--blue)', wait: '#E0A23A', idle: '#C3CBDA' };
 
@@ -17,7 +23,7 @@ const WORKSPACE_NAME_MAX = 100;
 
 export default function BatchSelectionPage() {
   const navigate = useNavigate();
-  const { createBatchApi, batches } = useStore();
+  const { createBatchApi, batches, deleteBatchApi } = useStore();
   const batchesLoaded = useStore(s => s.batchesLoaded);
   const setNavDrawer = useUi(s => s.setNavDrawer);
   const metas = useWorkspaceMetas();
@@ -82,20 +88,46 @@ export default function BatchSelectionPage() {
     return () => window.removeEventListener(FOCUS_START_EVENT, onFocus);
   }, []);
 
-  const start = async (q = question) => {
-    if ((!q.trim() && !startFile) || starting || !createBatchApi) return;
+  // Starting structures from the server; the section stays hidden if they cannot be loaded
+  const [templates, setTemplates] = useState<DesignTemplateInfo[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.getDesignTemplates().then(t => { if (live) setTemplates(t); }).catch(() => { /* offered only when available */ });
+    return () => { live = false; };
+  }, []);
+  const [picked, setPicked] = useState<DesignTemplate | null>(null);
+
+  const start = async (q = question, template: DesignTemplate | null = null) => {
+    if ((!q.trim() && !startFile && !template) || starting || !createBatchApi) return;
+    setPicked(template);
     const typed = requireName();
     if (!typed) return;
     setStarting(true);
     setStartError('');
     try {
       const id = await createBatchApi(typed);
-      setPendingStart(id, q.trim(), startFile);
+      setPendingStart(id, q.trim(), startFile, template);
       navigate(`/dashboard/table?batch=${id}`);
     } catch {
       setStartError('Could not create the workspace. Please try again.');
       setStarting(false);
+      setPicked(null);
     }
+  };
+
+  // ── Deleting a workspace from the recent list ──
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const confirmDelete = async () => {
+    if (!toDelete || !deleteBatchApi) return;
+    setDeleting(true);
+    try {
+      const gone = toDelete;
+      const ok = await deleteBatchApi(gone.id);
+      forgetWorkspaceMeta(gone.id);
+      setToDelete(null);
+      toast(ok ? `Deleted “${gone.name}”` : `The server could not delete “${gone.name}”. It may come back when you reload.`, { tone: ok ? 'ok' : 'err' });
+    } finally { setDeleting(false); }
   };
 
   // No question yet: open an empty workspace and describe it in the conversation
@@ -221,6 +253,24 @@ export default function BatchSelectionPage() {
             <button className="v-chip file" onClick={() => fileRef.current?.click()}><Upload />Start from a file</button>
           </div>
 
+          {templates.length > 0 && (
+            <section className="v-stg w-full max-w-[680px] mt-8" style={{ animationDelay: '210ms' }} aria-labelledby="tpl-h" data-testid="templates">
+              <h2 id="tpl-h" className="v-label mb-2.5">Or start from a model</h2>
+              <div className="v-tpls">
+                {templates.map(t => {
+                  const Icon = TEMPLATE_ICON[t.id] ?? Square;
+                  return (
+                    <button key={t.id} className="v-tile v-tpl" onClick={() => void start(question, t.id)} disabled={starting} aria-busy={starting && picked === t.id} data-testid={`template-${t.id}`}>
+                      <span className="ic">{starting && picked === t.id ? <span className="v-spin" /> : <Icon />}</span>
+                      <b>{t.title}</b>
+                      <span>{t.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <div className="v-stg mt-3 text-[13px] text-ink-muted" style={{ animationDelay: '220ms' }}>
             or <button className="font-semibold text-btn hover:underline disabled:opacity-60" onClick={() => void startEmpty()} disabled={starting} data-testid="new-empty">start an empty workspace</button> and describe it in the conversation
           </div>
@@ -255,7 +305,7 @@ export default function BatchSelectionPage() {
                   const p = progressLabel(m);
                   const view = VIEWS.find(v => v.id === m.view)?.label;
                   return (
-                    <section className="v-stg" style={{ animationDelay: '120ms' }} aria-labelledby="continue-h" data-testid="continue">
+                    <section className="v-stg relative" style={{ animationDelay: '120ms' }} aria-labelledby="continue-h" data-testid="continue">
                       <h2 id="continue-h" className="v-label mb-2.5">Continue</h2>
                       <button className="v-tile v-resume w-full !p-5 !gap-2" onClick={() => navigate(workspaceHref(b.id))} data-testid="continue-go">
                         <span className="flex items-start justify-between gap-4 w-full">
@@ -270,6 +320,7 @@ export default function BatchSelectionPage() {
                           {view ? <span>Opens on {view}</span> : null}
                         </span>
                       </button>
+                      <button className="v-card-del" onClick={() => setToDelete({ id: b.id, name: b.name })} aria-label={`Delete ${b.name}`} title="Delete workspace" data-testid="continue-delete"><Trash2 /></button>
                     </section>
                   );
                 })()}
@@ -298,7 +349,8 @@ export default function BatchSelectionPage() {
                         const m = metas[b.id] ?? {};
                         const p = progressLabel(m);
                         return (
-                          <li key={b.id}>
+                          <li key={b.id} className="has-del">
+                            <button className="del" onClick={() => setToDelete({ id: b.id, name: b.name })} aria-label={`Delete ${b.name}`} title="Delete workspace" data-testid="recent-delete"><Trash2 /></button>
                             <button onClick={() => navigate(workspaceHref(b.id))} data-testid="recent-item">
                               <b className="nm">{b.name}</b>
                               <span className="st"><i style={{ background: TONE[p.tone] }} />{p.text}</span>
@@ -317,6 +369,15 @@ export default function BatchSelectionPage() {
         </main>
         )}
       </div>
+
+      <Dialog open={!!toDelete} onClose={() => setToDelete(null)}>
+        <h3>Delete “{toDelete?.name}”?</h3>
+        <p>The workspace, its table, scenarios and conversation are removed for good.</p>
+        <div className="da">
+          <button className="v-btn sec" onClick={() => setToDelete(null)}>Cancel</button>
+          <button className="v-btn danger" onClick={() => void confirmDelete()} disabled={deleting} data-testid="recent-delete-confirm">{deleting ? <span className="v-spin" /> : 'Delete workspace'}</button>
+        </div>
+      </Dialog>
     </div>
   );
 }

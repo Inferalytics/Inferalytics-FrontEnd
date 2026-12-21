@@ -41,10 +41,18 @@ import { authFetch } from '../../api/axiosClient';
 import { closeWebLookup, resumeWebLookup, runWebLookup, WEB_DECIDED_EVENT } from '../../lib/webLookup';
 import { rejected, type WebValue } from '../../lib/webReview';
 import { takePendingStart } from '../../lib/pendingStart';
+import { splitDetails } from '../../lib/chatDetails';
 import { ChevronsLeft, Trash2, Copy, Check as CheckIcon } from 'lucide-react';
-import type { AgentResponse, DatasetAction, OptimizationSettings } from '../../types/api';
+import type { AgentResponse, DatasetAction, DesignTemplate, OptimizationSettings } from '../../types/api';
 import { confidenceLevel } from '../../lib/runInfo';
 import type { Message, PipelinePhase } from '../../types';
+
+/** The first message of a workspace started from a template alone. */
+const TEMPLATE_START: Record<DesignTemplate, string> = {
+  market: 'Start a market model',
+  financial: 'Start a financial model',
+  blank: 'Start a blank table',
+};
 
 // Which pipeline step a running tool belongs to (drives the step strip)
 const TOOL_PHASE: Record<string, PipelinePhase> = {
@@ -769,7 +777,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
   const sendMessage = async (
     userText: string,
     silent = false,
-    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction; batchId?: string } = {},
+    opts: { optimizationSettings?: OptimizationSettings; datasetAction?: DatasetAction; batchId?: string; designTemplate?: DesignTemplate } = {},
   ) => {
     if (!userText.trim()) return;
     // one answer at a time; only the app's own next step may follow in the same turn
@@ -911,6 +919,8 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
           conversation_history: historyRef.current,
           optimization_settings: settings,
           dataset_action: datasetAction,
+          // the server refuses a template alongside an action
+          design_template: settings || datasetAction ? undefined : opts.designTemplate,
         },
         {
           onOpen: turnDelivered,
@@ -1454,7 +1464,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
       const arrived = pending.file && rows ? pending.file : null;
       if (pending.file && !arrived && !pending.question) return;
       // tell the assistant the file is already in the workspace so it shapes the table from it
-      const q = pending.question || (pending.file ? 'Build my table from the attached file' : '');
+      const q = pending.question || (pending.file ? 'Build my table from the attached file' : pending.template ? TEMPLATE_START[pending.template] : '');
       let note = '';
       if (arrived && rows) {
         note = `\n\nI attached ${arrived.name}; it is already uploaded to this workspace. ${rows.length ? 'Use its rows and periods.' : 'It is a text, so base the table on what it says.'}`;
@@ -1468,7 +1478,7 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
           if (list.length) note += small ? `\nRows:\n${list.join('\n')}\nThese come from the file, so enter them as estimates: the file itself is matched in once the table is approved.` : `\nRows (${cols[0]}): ${list.join(', ')}${rows.length > list.length ? ', …' : ''}.`;
         }
       }
-      if (q) await sendMessage(q + note);
+      if (q) await sendMessage(q + note, false, { designTemplate: pending.template ?? undefined });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeBatchId]);
@@ -1663,7 +1673,20 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
             <div key={idx} className="v-msg-a group">
               <span className="av"><img src="/brand/inferalytics-icon.svg" alt="" /></span>
               <div className="mb select-text">
-                {renderFormattedText(msg.content, false)}
+                {(() => {
+                  const { said, details } = splitDetails(msg.content);
+                  return (
+                    <>
+                      {renderFormattedText(said, false)}
+                      {details && (
+                        <details className="v-more" data-testid="message-details">
+                          <summary>Details</summary>
+                          <div className="v-more-body">{renderFormattedText(details, false)}</div>
+                        </details>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {msg.chips && msg.chips.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2.5">

@@ -2,30 +2,17 @@ import type { DatasetDesign, DesignDimension } from '../types/api.ts';
 
 /** What the sheet shows next to the figures, and how large figures are written. */
 export type Scale = 'full' | 'K' | 'M';
-export interface SheetView { cagr: boolean; trend: boolean; scale: Scale }
-export const DEFAULT_VIEW: SheetView = { cagr: true, trend: true, scale: 'full' };
+export interface SheetView { trend: boolean; scale: Scale }
+export const DEFAULT_VIEW: SheetView = { trend: true, scale: 'full' };
 
 const KEY = 'sheet-view';
 export function loadView(): SheetView {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SheetView>;
-    return { cagr: v.cagr !== false, trend: v.trend !== false, scale: v.scale === 'K' || v.scale === 'M' ? v.scale : 'full' };
+    return { trend: v.trend !== false, scale: v.scale === 'K' || v.scale === 'M' ? v.scale : 'full' };
   } catch { return DEFAULT_VIEW; }
 }
 export function saveView(v: SheetView) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* private window */ } }
-
-/**
- * Compound annual growth between the first and last figure of a row, in percent. Null for rates,
- * for a single figure, and when an end is zero or negative (there is no such growth rate).
- */
-export function cagr(design: DatasetDesign, dim: DesignDimension): { value: number; from: string; to: string } | null {
-  if (dim.unit.includes('%')) return null;
-  const filled = design.periods.map((p, i) => ({ p, i, v: design.cells[dim.id]?.[p.key]?.value })).filter((x): x is typeof x & { v: number } => x.v !== undefined);
-  const a = filled[0], b = filled[filled.length - 1];
-  if (!a || a === b || a.v <= 0 || b.v <= 0) return null;
-  const years = (b.i - a.i) / (design.granularity === 'yearly' ? 1 : 4);
-  return { value: ((b.v / a.v) ** (1 / years) - 1) * 100, from: a.p.key, to: b.p.key };
-}
 
 /** A row's figures as points in a box of `w` × `h`, split where the projected periods start. */
 export function trendLine(design: DatasetDesign, dim: DesignDimension, w: number, h: number): { past: string; future: string; end: [number, number] } | null {

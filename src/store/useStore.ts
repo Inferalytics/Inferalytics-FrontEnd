@@ -664,6 +664,7 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
   conversation: INITIAL_CONVERSATION,
   perBatchConversations: {} as Record<string, Message[]>,
   leftSidebarOpen: true,
+  chatOpenPref: true,
   rightSidebarOpen: false,
   pipelineStage: null as ('forecast' | 'ips' | null),
   setup: {
@@ -1413,11 +1414,16 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
       scenarios: INITIAL_SCENARIOS,
       optimisationResult: null,
       leftSidebarOpen: true,
+      chatOpenPref: true,
       rightSidebarOpen: false
     });
   },
 
-  setLeftSidebarOpen: (open: boolean) => set({ leftSidebarOpen: open }),
+  // Narrow screens open the conversation as a drawer that closes on its own, so only a choice
+  // made on a wide screen is remembered: it never comes back closed because of a small window
+  setLeftSidebarOpen: (open: boolean) => set(
+    typeof window === 'undefined' || window.innerWidth >= 1024 ? { leftSidebarOpen: open, chatOpenPref: open } : { leftSidebarOpen: open },
+  ),
   setRightSidebarOpen: (open: boolean) => set({ rightSidebarOpen: open }),
   setPipelineStage: (stage: 'forecast' | 'ips' | null) => set({ pipelineStage: stage }),
 
@@ -1588,7 +1594,8 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
   partialize: (state) => ({
     activeBatchId:   state.activeBatchId,
     model:           state.model,
-    leftSidebarOpen: state.leftSidebarOpen,
+    leftSidebarOpen: state.chatOpenPref,
+    chatOpenPref:    state.chatOpenPref,
     rightSidebarOpen: state.rightSidebarOpen,
     egrTarget:       state.egrTarget,
     // Per-batch forecast (batch-isolated)
@@ -1634,6 +1641,8 @@ export const useStore = create<GlobalState>()(persist((set, get) => ({
   })),
   // After Zustand rehydrates from localStorage, restore the active batch's specific state
   onRehydrateStorage: () => (state) => {
+    // the conversation opens as the user last chose on a wide screen (older saves may hold a closed drawer)
+    if (state) state.leftSidebarOpen = state.chatOpenPref ?? true;
     if (!state || !state.activeBatchId) return;
     // Always start on Spreadsheet regardless of what was persisted
     state.tableWorkspaceViewMode = 'grid';

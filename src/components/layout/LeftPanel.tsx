@@ -1106,7 +1106,11 @@ export default function LeftPanel({ hidden = false }: { hidden?: boolean }) {
         // Never leave the spreadsheet while the user is configuring or a build just failed
         const isExplicitWorldModelRequest = userText.toLowerCase().includes('world model') || userText.toLowerCase().includes('causal tree') || userText.toLowerCase().includes('driver matrix');
         if (isExplicitWorldModelRequest) {
-          openResults();
+          // "Build a world model" on a new workspace starts the design step (the advisor asks
+          // what the model is about first), so the table is the place to be until one exists
+          const hasWorldModel = !!wm || useStore.getState().worldModels.some(m => m.batch_id === batchId);
+          if (hasWorldModel) openResults();
+          else showSpreadsheet();
           return;
         }
       }

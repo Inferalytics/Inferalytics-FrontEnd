@@ -717,6 +717,10 @@ export interface DesignSummary {
   dimensions: string[];
   /** row id → value; a row in `dimensions` without a value cannot be calculated */
   values: Record<string, number>;
+  /** The default CAGR column over the whole table; the server keeps it in step with periods and rows */
+  auto?: boolean;
+  /** Rows the user took out of the default column */
+  hidden?: string[];
 }
 
 /** A label over a run of periods, e.g. "Actuals" over FY2020–FY2023. */
@@ -746,6 +750,8 @@ export interface DatasetDesign {
   /** Missing on designs saved before summary columns existed */
   summaries?: DesignSummary[];
   period_groups?: PeriodGroup[];
+  /** False once the user removed the default CAGR column */
+  auto_cagr?: boolean;
   template?: DesignTemplate | null;
   /** dimension ids added or changed by the most recent edit */
   last_changed: string[];

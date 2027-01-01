@@ -464,6 +464,10 @@
 .v-xl .grip { position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; background: var(--btn); border: 1px solid #fff; border-right: 0; border-bottom: 0; cursor: crosshair; }
 /* sits across the cell's top line, in the empty space between two rows of figures */
 .v-xl [role=gridcell].moved { overflow: visible; z-index: 1; }
+.v-xl.yy td { height: 40px; }
+.v-xl .yoy { display: block; margin-top: 1px; font-size: 10.5px; line-height: 12px; color: var(--faint); }
+.v-xl .yoy.dn { color: #B4534B; }
+.v-xl .sel .yoy, .v-xl .act .yoy { color: var(--muted-ink); }
 .v-xl .delta { position: absolute; top: -7px; right: 6px; padding: 0 4px; border-radius: 4px; background: var(--tint); color: var(--btn); font-size: 10px; font-weight: 600; line-height: 13px; pointer-events: none; animation: v-delta 2.6s var(--e-out) both; }
 @keyframes v-delta { 0% { opacity: 0; transform: translateY(4px); } 8%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .v-xl .delta { animation: none; } }

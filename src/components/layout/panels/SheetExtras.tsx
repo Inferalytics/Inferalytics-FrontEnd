@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Check as CheckIcon, LineChart, SlidersHorizontal } from 'lucide-react';
+import { Check as CheckIcon, LineChart, Percent, SlidersHorizontal } from 'lucide-react';
 import { Menu } from '../../v4/Menu';
 import type { DatasetDesign, DesignDimension } from '../../../types/api';
 import { trendLine, type Scale, type SheetView } from '../../../lib/sheetView';
@@ -85,6 +85,7 @@ export function ViewMenu({ view, onChange }: { view: SheetView; onChange: (v: Sh
             {SCALES.map(s => <button key={s.id} title={s.title} aria-label={s.title} aria-pressed={view.scale === s.id} onClick={() => onChange({ ...view, scale: s.id })}>{s.label}</button>)}
           </div>
           <div className="v-msep" />
+          <button role="menuitemcheckbox" aria-checked={view.yoy} className="v-mi" onClick={() => onChange({ ...view, yoy: !view.yoy })} data-testid="view-yoy"><Percent />Y/Y under figures{view.yoy && <CheckIcon className="ck" />}</button>
           <button role="menuitemcheckbox" aria-checked={view.trend} className="v-mi" onClick={() => onChange({ ...view, trend: !view.trend })}><LineChart />Trend{view.trend && <CheckIcon className="ck" />}</button>
         </div>
       )}

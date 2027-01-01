@@ -19,7 +19,7 @@ import {
   columnWidth, figureWidth, fitColumns, effects, fillEdits, inputSources, sourcesOf, stretch, type CellRange,
 } from '../../../lib/sheet';
 import { checkTable } from '../../../lib/sheetChecks';
-import { loadView, saveView, type SheetView } from '../../../lib/sheetView';
+import { loadView, saveView, yoyUnder, type SheetView } from '../../../lib/sheetView';
 import { CheckCard, Trend, ViewMenu } from './SheetExtras';
 import { CellNote, type Note } from './SheetParts';
 
@@ -120,6 +120,12 @@ export default function DatasetDesignTable({
     () => new Map(rows.map(d => [d.id, rowFormatter(Object.values(design.cells[d.id] ?? {}).map(c => c.value), d.unit, view.scale)])),
     [rows, design.cells, view.scale],
   );
+  // Y/Y growth under each figure while building the table (the Details step is for checking sources)
+  const yoys = useMemo(
+    () => (view.yoy && !details ? new Map(rows.map(d => [d.id, yoyUnder(design, d)])) : null),
+    [view.yoy, details, rows, design],
+  );
+  const showYoy = !!yoys && [...yoys.values()].some(m => m.size > 0);
   const { scenarioCount } = useWorkspaceProgress();
   const changed = useMemo(() => new Set(design.last_changed), [design.last_changed]);
   const isDraft = design.status === 'draft';
@@ -647,7 +653,7 @@ export default function DatasetDesignTable({
             className="v-end group/grid flex-1 min-h-0 overflow-auto custom-scrollbar outline-none select-none"
             data-testid="sheet-grid"
           >
-            <table role="presentation" className="v-xl" style={{ '--name': `${widths.name + 36}px`, '--kept': `${widths.name + 36 + (keepSource ? widths.source : 0)}px` } as React.CSSProperties}>
+            <table role="presentation" className={`v-xl ${showYoy ? 'yy' : ''}`} style={{ '--name': `${widths.name + 36}px`, '--kept': `${widths.name + 36 + (keepSource ? widths.source : 0)}px` } as React.CSSProperties}>
               <colgroup>
                 <col className="w-9" />
                 <col style={{ width: widths.name }} />
@@ -751,6 +757,7 @@ export default function DatasetDesignTable({
                             const isEditing = editing?.pos.r === r && editing.pos.c === c;
                             const key = `${dim.id}|${p.key}`;
                             const delta = moved.get(key);
+                            const growth = yoys?.get(dim.id)?.get(p.key);
                             const text = cell ? format(cell.value) : '';
                             const corner = !!range && r === range.r1 && c === range.c1 && !configuring && !editing && !filling
                               && rows.slice(range.r0, range.r1 + 1).some(d => d.kind !== 'derived');
@@ -797,6 +804,7 @@ export default function DatasetDesignTable({
                                     data-testid="cell-input"
                                   />
                                 ) : text.startsWith('(') ? <span className="neg">{text}</span> : text}
+                                {growth && !isEditing && <span className={`yoy ${growth.startsWith('\u2212') ? 'dn' : ''}`} title={`Y/Y growth vs ${design.periods[c - (design.granularity === 'yearly' ? 1 : 4)]?.label}`} data-testid="yoy">{growth}</span>}
                                 {delta && !isEditing && <span className="delta" data-testid="delta">{delta}</span>}
                                 {corner && <span className="grip" data-testid="fill-handle" onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); startFill(range); }} onDoubleClick={e => e.stopPropagation()} />}
                               </td>
